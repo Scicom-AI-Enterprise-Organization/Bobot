@@ -67,7 +67,7 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
 }
 
 type Step = { name: string; look: "done" | "now" | "you" | "later" | "skip"; text: string; link?: string };
-const SeeIt = ({ url }: { url: string }) => <a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={url} target="_blank" rel="noreferrer">See it in Jira<ExternalLink className="size-3" /></a>;
+const SeeIt = ({ url }: { url: string }) => <a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={url} target="_blank" rel="noreferrer">{url.includes("atlassian.net") ? "See it in Jira" : "See it"}<ExternalLink className="size-3" /></a>;
 function steps(i: Full): Step[] {
   const a = i.agent?.status ?? "", r = i.answer?.status ?? "", w = i.work, last = w[w.length - 1];
   const working = a === "todo" || a === "doing", stuck = a === "blocked" || a === "person", written = !!i.answer?.text && r !== "none", posted = r === "posted";

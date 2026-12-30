@@ -17,6 +17,12 @@ const WAITS = ["waiting", "failed", "unsure", "posting"];
 export const pullOf = (code: Branch[]) => { const all = code.flatMap((b) => b.pulls ?? []); return all.find((p) => p.state === "OPEN") ?? all.find((p) => p.state === "MERGED") ?? all[0]; };
 export const mineInDates = (all: Issue[], from: string, until: string) => all.filter((i) => i.mine && !i.closed && (!from || (i.created ?? "").slice(0, 10) >= from) && (!until || (!!i.created && i.created.slice(0, 10) <= until)));
 
+/** Nothing is left on it for the person: no agent is on it or stuck, no pull request waits, and the reply is posted or was not needed. */
+export function settled(i: Issue) {
+  const a = i.agent?.status ?? "", r = i.answer?.status ?? "";
+  return !["todo", "doing", "blocked", "person"].includes(a) && !(i.check && !i.check.complete) && pullOf(i.code)?.state !== "OPEN" && (["posted", "skipped"].includes(r) || (a === "done" && r === "none"));
+}
+
 /** One issue as six steps, from the agent to the reply. Each says where it stands and links to the thing itself. */
 export function cells(i: Issue): Cell[] {
   const a = i.agent, pr = pullOf(i.code), b = i.code.find((x) => pr && x.pulls?.includes(pr)) ?? i.code[0], r = i.answer?.status ?? "", page = `#/jira/${i.key}`, live = (b?.live ? b : i.code.find((x) => x.live))?.live;

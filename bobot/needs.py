@@ -106,10 +106,6 @@ def listed() -> list[dict]:
             elif pr["checks"] != "running" and (not v or v["complete"]):
                 add("pull", "info", f"{n} is ready for you", (v or {}).get("person") or ("Its checks passed. " if pr["checks"] == "passed" else "") + ("It is still a draft." if pr["isDraft"] else "Review and merge it."),
                     "Open the pull request", link=pr["url"])
-    cfg = settings.load()
-    for i in answers.issues():  # live, and Jira still says nobody started
-        if i["category"] == "new" and not cfg["jira_move_live"] and any((b["live"] or {}).get("has") for b in facts.get(i["key"])):
-            add("status", "info", f"{i['key']}: the fix is live, and Jira still says {i['state']}", "Move it on the issue's page. Bobot can do that by itself from then on.", "Open the issue", f"#/jira/{i['key']}")
     n = st.value("SELECT COUNT(*) FROM answers WHERE status IN ('waiting','failed','unsure')")
     if n:
         add("replies", "info", f"{n} Jira {'reply' if n == 1 else 'replies'} to read and post", "Nothing is posted until you press Post.", "Read and post", "#/jira/replies")

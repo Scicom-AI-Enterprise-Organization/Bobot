@@ -1,40 +1,71 @@
 # Bobot
 
-An agent that runs on your own computer, learns how you work and write, and drafts your Microsoft Teams replies in your style.
+**Your own agent, on your own computer.** It learns how you work and write, drafts your Microsoft Teams replies in your style, and gets your Jira issues solved by coding agents: from the issue to a tested pull request, a checked deployment and a reply that carries the proof. You decide what is sent, merged and posted.
 
-![The Overview page: what waits for you, and every issue step by step from the agent to your reply](docs/images/overview.png)
+![The Overview page: what waits for you, and every unfinished issue step by step from the agent to your reply](docs/images/overview.png)
 
-<sub>All pictures show invented people, chats and issues.</sub>
+<sub>All pictures show invented people, chats and issues. `uv run python docs/demo.py` starts this demo, which reaches nobody.</sub>
+
+## What it does
+
+**Solves your Jira issues**
+
+- **Hands each issue to a coding agent** through [agent-agent](https://github.com/Scicom-AI-Enterprise-Organization/Agent-Agent). You choose the dates. One step by hand, or by itself once you turn that on: a few at a time, each on its own branch.
+- **Checks the agents' work.** It reads every finished result against your rules and sends back what is missing, tells an agent when its pull request conflicts or fails its checks, and reminds one that stopped half-way.
+- **Follows the code, not the agent's word.** Branch, pull request, checks and what production runs are looked up from GitHub and from the running service every few minutes.
+- **Writes the Jira reply with the proof:** the pull request, how it was tested, the live commit. Written only from a result that was checked, and written again when the code moves on. You read it and press Post, for one or for all.
+- **Moves the issue in Jira,** when you press Move or, if you want, by itself once the fix is live and your reply is posted.
+
+**Answers Teams like you**
+
+- **An inbox of replies:** every chat once, with what is unread, what waits for you and what was sent.
+- **Your style:** learnt from the messages you wrote. You can read it, change it, and try it in a playground that sends nothing.
+- **You choose who it answers:** ignore, draft or automatic, for each chat.
+- **A swarm for every reply:** a planner, several researchers side by side, a writer and a checker.
+
+**Shows you everything**
 
 - **One list of what waits for you:** a stuck agent, a decision, a pull request that is ready, replies to post. Everything else goes on by itself.
-- **Every issue step by step:** agent, fix, pull request, checks, live in production, reply. Looked up from GitHub and from the running service every few minutes, never taken from what an agent says.
-- **Checks the agents' work by itself:** it reads each finished result against your rules and sends back what is missing, tells an agent when its pull request conflicts or fails its checks, and reminds one that stopped half-way. Replies are written only from a result that was checked, and written again when the code moves on.
-- **Moves the issue in Jira:** choose the status on the issue's page, also one that is two steps away. If you want, issues go there by themselves once their fix is live and your reply about it is posted.
-- **Learns from three places, kept apart:** this computer, Teams and Jira. Each has its own knowledge base in its own file.
-- **Answers like you:** it studies the messages you wrote and keeps a style you can read and edit.
-- **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
-- **Shows who works for it:** a timeline of the agents, what each one does for Bobot, since when and for how long.
-- **Shows your work in numbers:** when you are active, who asks and answers the most, and how long your Jira issues take.
-- **A page for each Jira issue:** how far it is, the branch, the pull request and whether the fix is live, a timeline of comments and agents' work, and the reply that waits for you.
-- **Post all Jira replies at once**, after you read them in one list, and correct one that is already in Jira.
-- **An inbox for replies:** every chat once, with what is unread, what waits for you and what was sent, and the conversation next to it.
-- **Commands for you:** when an agent needs you to run something, its page shows the command and the script, and a Run button.
-- **Your rules:** what you always want goes on the Rules page, and every agent gets it with its work.
-- **You choose which issues it works on:** set from and until dates on the Jira page, then hand those issues to an agent in one step. Or let Bobot give each one to a free agent by itself: off until you turn it on, a few at a time, and only branches come out of it.
-- **You choose who it answers:** ignore, draft or automatic, for each chat.
-- **Works as a swarm:** a planner, several researchers side by side, a writer and a checker for every reply.
-- **Thinks with Claude Code or Codex**, with your own sign-in. It starts with Claude Opus; change the engine or model in Settings. Chrome is always driven by Claude.
-- **Hands work to coding agents** through [agent-agent](https://github.com/Scicom-AI-Enterprise-Organization/Agent-Agent).
+- **Every unfinished issue, step by step:** agent, fix, pull request, checks, live, reply.
+- **Who works for it,** since when and for how long. When an agent needs a command from you, its page has a Run button.
+- **Your work in numbers:** when you are active, who asks the most, how long issues take.
 
-## The dashboard
+**Under it**
+
+- **Three knowledge bases, kept apart:** this computer, Teams and Jira, each in its own file.
+- **Your rules** go to every agent with its work, and into every reply.
+- **Claude Code or Codex,** with your own sign-in. It starts with Claude Opus; change the engine or the model in Settings. Chrome is always driven by Claude.
+
+## From an issue to a posted reply
 
 | | |
 | --- | --- |
-| ![Jira](docs/images/jira.png) **Jira**: your issues, what Bobot did for each, and what needs you | ![One issue](docs/images/issue.png) **One issue**: how far it is, its pull request, and what production runs |
-| ![Jira replies](docs/images/jira-replies.png) **Jira replies**: read each one, change it, post it | ![Replies](docs/images/replies.png) **Replies**: every Teams chat once, with the reply Bobot wrote and what it looked up |
-| ![Agents](docs/images/agents.png) **Agents**: who works for Bobot, and for how long | ![An agent's work](docs/images/agent.png) **An agent's work**: what it says, and a Run button when it needs a command from you |
-| ![Insights](docs/images/insights.png) **Insights**: when you are active, who asks the most, how long issues take | ![Knowledge](docs/images/knowledge.png) **Knowledge**: what it learned, apart for this computer, Teams and Jira |
-| ![People and chats](docs/images/people.png) **People and chats**: ignore, draft or automatic, for each chat | ![Your style](docs/images/style.png) **Your style**: how you write, and a playground to try it |
+| ![Jira](docs/images/jira.png) **1. Your issues.** Choose the dates, and let agents start. Each row shows the six steps of an issue. | ![One issue](docs/images/issue.png) **2. One issue.** How far it is, what Bobot found when it checked the agent's result, the pull request and its checks, and what production runs. |
+| ![Jira replies](docs/images/jira-replies.png) **3. The reply.** Written in your style, with the links and the numbers. Change it if you like. | ![Post all](docs/images/post-all.png) **4. Post.** One reply, or all of them after you read them in one list. Nothing goes out without that click. |
+
+![An issue whose fix is live: every step done, the status moved in Jira, and the whole story below](docs/images/issue-live.png)
+
+**5. Done.** Once the fix is live, the page shows the commit production runs and how that was checked, your posted reply, the status Bobot moved the issue to, and everything that happened on the way.
+
+## Teams
+
+| | |
+| --- | --- |
+| ![Replies](docs/images/replies.png) **Replies:** every chat once, with the reply Bobot wrote and what it looked up for it | ![People and chats](docs/images/people.png) **People and chats:** ignore, draft or automatic, for each chat |
+| ![Your style](docs/images/style.png) **Your style:** how you write, and a playground to try it | ![Insights](docs/images/insights.png) **Insights:** when you are active, who asks the most, how long issues take |
+
+## Agents and rules
+
+| | |
+| --- | --- |
+| ![Agents](docs/images/agents.png) **Agents:** who works for Bobot, and for how long | ![An agent's work](docs/images/agent.png) **An agent's work:** what it says, a Run button when it needs a command from you, and a box to write to it |
+| ![Rules](docs/images/rules.png) **Rules:** what you always want, for agents, for replies or for both | ![Activity](docs/images/activity.png) **Activity:** every run of Bobot itself, and what it used |
+
+## What it knows, and its settings
+
+| | |
+| --- | --- |
+| ![Knowledge](docs/images/knowledge.png) **Knowledge:** what it learnt, apart for this computer, Teams and Jira | ![Settings](docs/images/settings.png) **Settings:** the engine, working hours, what runs by itself |
 
 ## Install
 

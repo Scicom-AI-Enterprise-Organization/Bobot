@@ -91,10 +91,10 @@ draft("c3", "its in the shared folder, under builds. use the newest one", "sent"
 PEOPLE = {"me": ME, "daniel": "Daniel Lim", "priya": "Priya Nair", "farah": "Farah Aziz"}
 
 
-def ticket(key, title, status, raised, comments=(), about="", kind="Bug", priority="Medium", solved=None, project="Parcel app"):
+def ticket(key, title, status, raised, comments=(), about="", kind="Bug", priority="Medium", solved=None, project="Parcel app", stage="new"):
     who = lambda a: {"accountId": a, "displayName": PEOPLE[a]}  # noqa: E731
     f = {"summary": title, "description": about, "created": iso(raised * DAY), "updated": iso((solved if solved is not None else raised / 3) * DAY), "assignee": who("me"), "reporter": who("priya"),
-         "status": {"name": status, "statusCategory": {"key": "done" if solved is not None else "new"}}, "issuetype": {"name": kind}, "priority": {"name": priority}, "project": {"key": key.split("-")[0], "name": project},
+         "status": {"name": status, "statusCategory": {"key": "done" if solved is not None else stage}}, "issuetype": {"name": kind}, "priority": {"name": priority}, "project": {"key": key.split("-")[0], "name": project},
          "comment": {"comments": [{"id": str(9000 + n), "author": who(a), "created": iso(ago * DAY), "body": body} for n, (a, ago, body) in enumerate(comments)]}}
     if solved is not None:
         f["resolutiondate"] = iso(solved * DAY)
@@ -108,7 +108,10 @@ ticket("APP-219", "Address form refuses unit numbers with a slash", "In progress
 ticket("APP-217", "Search finds nothing for names with an apostrophe", "In progress", 4, [("daniel", 3.5, "For example O'Brien.")], "Searching a customer by name finds nobody when the name has an apostrophe.")
 ticket("APP-221", "Map is blank on slow phones", "To do", 2, [("priya", 1, "Two phones in the test round.")], "The map stays white for about 20 seconds.")
 ticket("APP-208", "Send a message when a parcel is late", "To do", 9, [("daniel", 6, "Which wording do we use? Aina decides.")], "Customers want to know before they call.", kind="Story")
-ticket("APP-203", "Receipt has the wrong time zone", "To do", 12, [("priya", 3, "Checked, it is right now.")], "Receipts show the time in London.")
+LIVE = f"this is live now, receipts show the customers own time. checked on production, 20 of 20 receipts right, before 0 of 20\ncode: {REPO}/pull/52\ndeployed: https://github.com/example/deploy/commit/77c0e2a\nnot fixed: receipts sent before the fix keep the old time"
+RECEIPTS = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Receipts show the time in London, not where the customer is. New samples go in the table."}]}, {"type": "table", "content": [
+    {"type": "tableRow", "content": [{"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": t}]}]} for t in r]} for r in (("Receipt", "Shows", "Should show"), ("R-88213", "02:14", "10:14"), ("R-88240", "03:40", "11:40"))]}]}
+ticket("APP-203", "Receipt has the wrong time zone", "Ready to review", 12, [("priya", 11.5, "Two samples are in the table."), ("farah", 6, "A customer asked about this again today. Any news?"), ("me", 2.9, LIVE)], RECEIPTS, priority="High", stage="indeterminate")
 for n in range(64):
     done = random.uniform(6, 330)
     ticket(f"{('APP', 'WEB', 'OPS')[n % 3]}-{100 + n}", f"Older issue {n}", "Done", done + random.choice([0.4, 1, 2, 3, 5, 6, 9, 12, 20, 40]), solved=done, project=("Parcel app", "Website", "Operations")[n % 3])
@@ -119,7 +122,7 @@ WORK = [(41, "falcon", "Jira APP-214: tracking page shows an old status", "done"
         (42, "hawk", "Jira APP-219: address form refuses a slash", "doing", 2.4, 2.3, None, "Found it: the check allows only letters and numbers. Writing tests for 30 real address shapes now."),
         (44, "wren", "Jira APP-217: search finds nothing for names with an apostrophe", "doing", 6, 5.9, None, "The search cut the name at the apostrophe. Fixed, pull request opened."),
         (43, "owl", "Jira APP-221: map is blank on slow phones", "blocked", 5, 4.9, 1.2, "The map loads all 4,000 stops at once. I have a fix that loads only what is on the screen.\n\nI need the test phones' numbers from you: run this and it lists them:\n! python3 tools/phones.py --list"),
-        (40, "falcon", "Jira APP-203: receipt has the wrong time zone", "done", 74, 73.5, 72.4, "Already fixed in the release of last week. Three receipts checked."),
+        (40, "falcon", "Jira APP-203: receipt has the wrong time zone", "done", 120, 119.8, 112, f"Fixed on branch fix/receipt-time, pull request {REPO}/pull/52.\n\nCause: the receipt took the server's time zone.\nTests: 198 pass. 20 of 20 receipts show the customer's time, before it was 0 of 20."),
         (39, "wren", "Find why the night build is slow", "done", 98, 97, 92, "The pictures were built twice. 31 minutes before, 12 now.")]
 for task, who, title, status, given, began, ended, note in WORK:
     at = lambda h: NOW - h * HOUR if h is not None else None  # noqa: E731
@@ -130,8 +133,9 @@ for task, who, title, status, given, began, ended, note in WORK:
 st.run("INSERT INTO tickets(key,why,created) VALUES('APP-208','Someone needs to choose the wording of the message.',?)", NOW - 8 * HOUR)
 for key, text, stands, status, ago in (
         ("APP-214", f"found it, the page kept each status for a day. fix is in review: {REPO}/pull/58. tested on 40 parcels, all 40 are right now, before it was 27. not live yet", "The fix is tested and waits for a review. It is not live.", "waiting", 0.6),
-        ("APP-203", "yup this one is fixed in last weeks release, 3 receipts checked. ok to close?", "Fixed and live. Priya has checked it too.", "posted", 71)):
-    st.run("INSERT INTO answers(key,text,stands,status,comment,url,why,updated) VALUES(?,?,?,?,'',?,'',?)", key, text, stands, status, f"https://{SITE}/browse/{key}?focusedCommentId=1" if status == "posted" else "", NOW - ago * HOUR)
+        ("APP-221", "found why, the map loads all 4,000 stops at once. fix is ready on my side but i need the test phones to confirm it first, will update here", "The cause is found. The fix waits for a test on the slow phones.", "waiting", 1.1),
+        ("APP-203", LIVE, "The fix is live and checked in production. Receipts sent before it keep the old time.", "posted", 69.6)):
+    st.run("INSERT INTO answers(key,text,stands,status,comment,url,why,updated) VALUES(?,?,?,?,'',?,'',?)", key, text, stands, status, f"https://{SITE}/browse/{key}?focusedCommentId=9002" if status == "posted" else "", NOW - ago * HOUR)
 for n, (job, ago, detail) in enumerate([("local", 3.1, {"read": {"files": 212}}), ("teams", 3, {"chats": 7}), ("jira", 1.4, {"read": {"issues": 4}}), ("tickets", 1.2, {"given": 1, "need_you": 1}), ("answers", 0.6, {"written": 1}), ("poll", 0.2, {"unread": 3, "read": 3})]):
     st.run("INSERT INTO runs(job,status,detail,started,ended,calls,cost) VALUES(?,'done',?,?,?,?,?)", job, json.dumps(detail), NOW - ago * HOUR, NOW - ago * HOUR + 40 + 9 * n, n, n * 0.04)
 
@@ -165,16 +169,19 @@ def branch(name, commit, pulls, has=False):
 
 
 FACTS = {"APP-214": [branch("fix/fresh-status", "4be1c07", [pull(58, hours=23)])], "APP-219": [branch("fix/address-slash", "9d2e0b3", [pull(61, draft=True, checks="running", hours=0.9)])],
-         "APP-217": [branch("fix/search-apostrophe", "c41aa90", [pull(60, checks="failed", failed=["Pytest"], hours=2.6)])], "APP-203": [branch("fix/receipt-time", "a90d2f1", [pull(52, state="MERGED", hours=110)], has=True)]}
+         "APP-217": [branch("fix/search-apostrophe", "c41aa90", [pull(60, checks="failed", failed=["Pytest"], hours=2.6)])], "APP-203": [branch("fix/receipt-time", "a90d2f1", [pull(52, state="MERGED", hours=113)], has=True)]}
 for key, branches in FACTS.items():
     st.run("INSERT INTO facts VALUES(?,?,?)", key, json.dumps(branches), NOW)
 BACK = "Your pull request is not ready: these checks failed: Pytest. Fix it on the same branch, test it and push. Do not merge it."
-for ago, key, kind, text, n, task in ((22.6, "APP-214", "passed", "Checks passed on #58", 58, None), (22.5, "APP-214", "checked", "Bobot read the result of falcon against your rules: complete", 0, 41),
+for ago, key, kind, text, n, task in ((111.9, "APP-203", "checked", "Bobot read the result of falcon against your rules: complete", 0, 40), (69.5, "APP-203", "moved", "Bobot moved it in Jira from In development to Ready to review", 0, None),
+                                     (22.6, "APP-214", "passed", "Checks passed on #58", 58, None), (22.5, "APP-214", "checked", "Bobot read the result of falcon against your rules: complete", 0, 41),
                                      (2.6, "APP-217", "pull", "Pull request #60 was opened", 60, None), (2.2, "APP-217", "failed", "Checks failed on #60: Pytest", 60, None), (2.1, "APP-217", "sent-back", BACK, 0, 44),
                                      (0.9, "APP-219", "pull", "Pull request #61 was opened", 61, None)):
     st.run("INSERT INTO feed(ts,key,kind,text,link,task,mark) VALUES(?,?,?,?,?,?,'')", NOW - ago * HOUR, key, kind, text, f"{REPO}/pull/{n}" if n else "", task)
 st.run("INSERT INTO news(task,ts,who,status,text) VALUES(44,?,'bobot','',?)", NOW - 2.1 * HOUR, BACK)
 st.run("INSERT INTO verdicts VALUES(41,?,0,1,'','Review and merge pull request #58.',?)", facts.mark(WORK[0][7]), NOW - 22.5 * HOUR)
+st.run("INSERT INTO verdicts VALUES(40,?,0,1,'','',?)", facts.mark(WORK[4][7]), NOW - 111.9 * HOUR)
+settings.save({"jira_move_live": "Ready to review", "jira_move_started": True})
 st.set_note("live_checks", {"example/parcel-app": {"command": ["kubectl", "-n", "parcel", "get", "pods"], "find": ""}})
 code._seen[("live", "example/parcel-app")] = (NOW, {"commit": "a90d2f1", "why": "", "checked": NOW})
 facts.state.update(github=True, at=NOW)
@@ -189,9 +196,12 @@ def off(*_a, **_k):
 
 engine.ask = teams.unread_count = jira._get = jira.save_token = agents._call = agents.hand_over = agents.say = agents.close = commands.run = jobs.start = off
 jobs.scheduler, jobs.working_hours = lambda stop: None, lambda *_: True
-jira.connected, issue.refresh, talk.read = lambda: True, lambda key: issue._read.update({key: {"at": time.time(), "why": ""}}), lambda *_a, **_k: []
+jira.connected, issue.refresh, talk.read = lambda: True, lambda key: None, lambda *_a, **_k: []
+issue._read = type("Read", (dict,), {"get": lambda self, key, default=None: {"at": time.time() - 20, "why": ""}})()
 agents.sessions, agents.track = lambda: SESSIONS, lambda: None
 pilot.soon = pilot.look = lambda *_a: None
+jira.moves = lambda key: [{"id": str(n), "name": s, "to": s, "kind": k} for n, (s, k) in enumerate((("In development", "indeterminate"), ("Ready to review", "indeterminate"), ("Monitoring", "indeterminate"), ("Done", "done"), ("Rejected", "done")))]
+jira.move = off
 needs.PLIST = type("There", (), {"exists": lambda self: True})()
 
 if __name__ == "__main__":

@@ -7,9 +7,10 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url)), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const click = (text) => `[...document.querySelectorAll("button,[role=button],a")].find((b) => b.textContent.includes(${JSON.stringify(text)}))?.click()`;
-const PAGES = [["overview", "/overview"], ["jira", "/jira"], ["issue", "/jira/APP-214"], ["replies", "/replies", click("Daniel Lim")], ["jira-replies", "/jira/replies"], ["agents", "/agents", click("7 days")], ["agent", "/agents/43"],
+const open = `document.querySelectorAll("details").forEach((d) => { d.open = true; })`;
+const PAGES = [["overview", "/overview"], ["jira", "/jira"], ["issue", "/jira/APP-214"], ["issue-live", "/jira/APP-203", open], ["post-all", "/jira/replies", click("Post all")], ["rules", "/rules"], ["activity", "/activity"], ["settings", "/settings"], ["replies", "/replies", click("Daniel Lim")], ["jira-replies", "/jira/replies"], ["agents", "/agents", click("7 days")], ["agent", "/agents/43"],
   ["insights", "/insights"], ["knowledge", "/knowledge"], ["people", "/people"], ["style", "/style"]];
-const TALL = { overview: 1330 }; // the first picture shows the whole page
+const TALL = { overview: 1330, "issue-live": 2150, issue: 1500, settings: 1500, insights: 1700 }; // the first picture shows the whole page
 
 function browser() { // a headless browser of its own when there is one, so the person's Chrome is left alone
   const ls = (d) => { try { return readdirSync(d).sort().reverse().map((n) => join(d, n)); } catch { return []; } };
@@ -20,7 +21,7 @@ const profile = mkdtempSync(join(tmpdir(), "bobot-shots-"));
 const demo = spawn("uv", ["run", "--no-sync", "python", join(here, "demo.py"), "7790"], { cwd: join(here, ".."), stdio: ["ignore", "pipe", "inherit"], detached: true });
 const chrome = spawn(browser(), ["--headless=new", "--hide-scrollbars", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
 const quit = async (code) => { try { process.kill(-demo.pid); } catch {} chrome.kill(); await sleep(800); rmSync(profile, { recursive: true, force: true, maxRetries: 9 }); process.exit(code); };
-setTimeout(() => { console.error("Too slow"); void quit(1); }, 75000).unref();
+setTimeout(() => { console.error("Too slow"); void quit(1); }, 110000).unref();
 try {
   const url = await new Promise((r, no) => { let s = ""; demo.stdout.on("data", (d) => { s += d; const m = /http\S+#key=\S+/.exec(s); if (m) r(m[0]); }); demo.once("exit", () => no(new Error("The demo did not start"))); });
   let tab;

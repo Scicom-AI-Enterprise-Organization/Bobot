@@ -5,7 +5,7 @@ import {
 import { CircleCheck, ExternalLink, Info } from "lucide-react";
 import { act, ago, api, type Source, SOURCE_NAME, useApi } from "../api";
 import type { PageProps } from "../App";
-import { type Issue, mineInDates, pullOf, StepCells, StepHeads } from "./Steps";
+import { type Issue, mineInDates, pullOf, settled, StepCells, StepHeads } from "./Steps";
 
 type Need = { kind: string; tone: "bad" | "warn" | "info"; title: string; text: string; action: string; href: string; link: string };
 type Health = { name: string; state: "good" | "warn" | "bad" | "off"; text: string; href?: string; fix?: string; at?: number | null };
@@ -35,6 +35,7 @@ export function OverviewPage({ overview: o, refresh }: PageProps) {
   const issues = mineInDates(all ?? [], String(o.settings.jira_from ?? ""), String(o.settings.jira_until ?? ""));
   const pulls = issues.map((i) => pullOf(i.code)).filter((p) => p?.state === "OPEN");
   const count = (f: (i: Issue) => unknown) => issues.filter(f).length;
+  const left = issues.filter((i) => !settled(i)), finished = issues.length - left.length;
   return (
     <>
       <PageHeader
@@ -74,8 +75,8 @@ export function OverviewPage({ overview: o, refresh }: PageProps) {
       {issues.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Your issues, step by step</CardTitle>
-            <CardDescription>Each issue goes from an agent to a fix, a pull request, its checks, production and your reply. A dash is a step that has not come yet.</CardDescription>
+            <CardTitle>Your issues that are not finished, step by step</CardTitle>
+            <CardDescription>Each issue goes from an agent to a fix, a pull request, its checks, production and your reply. A dash is a step that has not come yet. An issue leaves this list once nothing is left on it for you.</CardDescription>
             <CardAction><Button variant="link" asChild><a href="#/jira">All issues</a></Button></CardAction>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -88,7 +89,7 @@ export function OverviewPage({ overview: o, refresh }: PageProps) {
             </StatStrip>
             <Table>
               <TableHeader><TableRow><TableHead>Issue</TableHead><TableHead>Summary</TableHead><StepHeads /></TableRow></TableHeader>
-              <TableBody>{issues.slice(0, SHOWN).map((i) => (
+              <TableBody>{left.slice(0, SHOWN).map((i) => (
                 <TableRow key={i.id}>
                   <TableCell className="font-mono"><a className="text-primary-text hover:underline" href={`#/jira/${i.key}`}>{i.key}</a></TableCell>
                   <TableCell className="w-full max-w-0"><a className="block truncate hover:underline" title={i.title} href={`#/jira/${i.key}`}>{i.title.slice(i.key.length + 1)}</a></TableCell>
@@ -96,7 +97,8 @@ export function OverviewPage({ overview: o, refresh }: PageProps) {
                 </TableRow>
               ))}</TableBody>
             </Table>
-            {issues.length > SHOWN && <p className="text-sm text-muted-foreground">The newest {SHOWN} of {issues.length}. <a className="text-primary-text hover:underline" href="#/jira">See all</a></p>}
+            {left.length === 0 && <p className="flex items-center gap-2 text-sm text-text-2"><CircleCheck className="size-4 text-good-text" />Nothing is left on any of your issues.</p>}
+            {(finished > 0 || left.length > SHOWN) && <p className="text-sm text-muted-foreground">{left.length > SHOWN && `The newest ${SHOWN} of ${left.length}. `}{finished > 0 && `${finished} more ${finished === 1 ? "is" : "are"} finished on your side: the work is done and the reply is posted. `}<a className="text-primary-text hover:underline" href="#/jira">See all issues</a></p>}
           </CardContent>
         </Card>
       )}
