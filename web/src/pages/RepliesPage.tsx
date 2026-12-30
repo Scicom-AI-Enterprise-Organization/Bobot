@@ -2,7 +2,7 @@ import {
   Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, ConfirmDialog, EmptyState, Label, PageHeader,
   SegmentedControl, Textarea,
 } from "@aies-application/scicom-design-system/components";
-import { Inbox, TriangleAlert } from "lucide-react";
+import { Bot, Inbox, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { act, ago, api, type Draft, useApi } from "../api";
 import type { PageProps } from "../App";
@@ -12,7 +12,7 @@ const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", stri
   discarded: ["default", "Put aside"], checked: ["default", "May have been sent"], skipped: ["default", "No reply needed"], replaced: ["default", "Replaced"],
 };
 
-export function RepliesPage({ refresh }: PageProps) {
+export function RepliesPage({ overview, refresh }: PageProps) {
   const [view, setView] = useState("waiting");
   const { data, error, reload } = useApi<Draft[]>(`/drafts?status=${view}`, 4000);
   const changed = () => { void reload(); void refresh(); };
@@ -21,6 +21,7 @@ export function RepliesPage({ refresh }: PageProps) {
       <PageHeader title="Replies" description="Drafts written in your style. Nothing is sent until you press Send, unless you set a chat to automatic."
         actions={<SegmentedControl aria-label="Which replies" value={view} onValueChange={setView}
           options={[{ value: "waiting", label: "Waiting" }, { value: "sent", label: "Sent" }, { value: "aside", label: "Not sent" }]} />} />
+      {overview && view === "waiting" && <HowAutomatic overview={overview} />}
       {error && <Alert variant="destructive"><TriangleAlert /><AlertTitle>Could not load replies</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {data?.length === 0 && (
         <EmptyState icon={<Inbox />} title={view === "waiting" ? "No replies waiting" : "Nothing here yet"} action={<Button size="sm" asChild><a href="#/people">Choose a chat</a></Button>}>
@@ -29,6 +30,25 @@ export function RepliesPage({ refresh }: PageProps) {
       )}
       {data?.map((d) => <DraftCard key={d.id} d={d} changed={changed} />)}
     </>
+  );
+}
+
+/** The three switches for replies without a click, and which of them are still off. Gone once all are on. */
+function HowAutomatic({ overview }: { overview: NonNullable<PageProps["overview"]> }) {
+  const chats = overview.chats.auto ?? 0;
+  const steps: [boolean, string, string, string][] = [
+    [chats > 0, "#/people", "People and chats", "set “What Bobot does” to “Reply automatically” for each chat you want"],
+    [overview.settings.reply_mode === "auto", "#/settings", "Settings", "set “Replies” to “Automatic where allowed”"],
+    [Boolean(overview.settings.autopilot), "#/settings", "Settings", "turn on “Autopilot”, so Bobot checks Teams by itself in working hours"],
+  ];
+  if (steps.every(([on]) => on)) return null;
+  return (
+    <Alert><Bot /><AlertTitle>To let Bobot reply without you</AlertTitle>
+      <AlertDescription>
+        <ol className="mt-1 list-decimal pl-5">
+          {steps.map(([on, href, page, what]) => <li key={what}><a className="text-primary-text hover:underline" href={href}>{page}</a>: {what}{on && <strong> (on)</strong>}</li>)}
+        </ol>
+      </AlertDescription></Alert>
   );
 }
 

@@ -62,6 +62,8 @@ export function SettingsPage({ refresh }: PageProps) {
           <SettingRow title="Working hours start" description="Hour of the day, Monday to Friday." control={number("work_start")} />
           <SettingRow title="Working hours end" description="Hour of the day." control={number("work_end")} />
           <SettingRow title="Messages for each chat" description="How far back the first read goes." control={number("teams_history")} />
+          <SettingRow title="Notice new messages at once" description="Keep Teams open in a Chrome tab. Bobot looks at the unread count in its title, which costs nothing, and reads Teams only when it goes up. The timed check then runs every 30 minutes at most. Mac only."
+            control={<Switch checked={Boolean(v.teams_watch)} onCheckedChange={(on) => void save({ teams_watch: on })} aria-label="Notice new messages at once" />} />
           <SettingRow title="Leave unread chats alone" description="Opening a chat marks it as read. On: the daily read skips unread chats. New messages in chats you answer are still opened." control={flag("teams_skip_unread_on_sync")} />
         </CardContent>
       </Card>

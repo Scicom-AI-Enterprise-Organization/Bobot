@@ -39,7 +39,7 @@ def _live_agents() -> list[dict]:
 
 def draft(chat_id: str, asked: bool = False, step=lambda text: None) -> dict | None:
     """Draft an answer to the newest messages. `asked`: the person wants one, whatever the planner thinks."""
-    st, cfg = store.state(), settings.load()
+    st = store.state()
     chat = st.one("SELECT * FROM chats WHERE id=?", chat_id)
     rows = teams.recent(chat_id, 40)
     if not chat or not rows:
@@ -50,8 +50,28 @@ def draft(chat_id: str, asked: bool = False, step=lambda text: None) -> dict | N
         return None
     if rows[-1]["me"] and not asked:
         return None  # the person already answered
-    alone = is_automatic(chat) and not asked
-    me, last, scope = teams.my_name(), rows[-1]["ts"], sources_for(chat, alone)
+    out = compose(chat, rows, is_automatic(chat) and not asked, asked, step)
+    return _save(chat_id, rows[-1]["ts"], out["status"], out["text"], out["confidence"], out["why"], out["trace"])
+
+
+def try_out(chat_id: str, said: list[dict], step=lambda text: None) -> dict:
+    """The playground: what Bobot would answer if these messages came in now. Nothing is saved as a draft or sent.
+    `said` holds {me, text}, oldest first. Without a chat it is someone Bobot does not know."""
+    known = store.state().one("SELECT * FROM chats WHERE id=?", chat_id) if chat_id else None
+    chat = known or {"id": "", "kind": "dm", "title": "Someone new", "relationship": "", "tone": "", "use_local": 0, "policy": "draft", "policy_by": "bobot"}
+    me, now = teams.my_name(), int(time.time() * 1000)
+    rows = teams.recent(chat_id, 40) if known else []
+    other = chat["title"] if chat["kind"] == "dm" else next((r["who"] for r in reversed(rows) if not r["me"]), "Someone")
+    rows += [{"chat": chat["id"], "ts": now + i, "who": me if m["me"] else other, "me": int(m["me"]), "text": m["text"], "re": ""} for i, m in enumerate(said)]
+    out = compose(chat, rows, is_automatic(known), False, step)
+    alone, why = may_send_alone({"chat": chat["id"], "trace": json.dumps(out["trace"]), "status": out["status"], "text": out["text"], "confidence": out["confidence"]})
+    return {**out, "alone": alone, "alone_why": why}
+
+
+def compose(chat: dict, rows: list[dict], alone: bool, asked: bool, step) -> dict:
+    """The swarm: {status, text, confidence, why, trace}. It reads knowledge and changes nothing."""
+    cfg, chat_id = settings.load(), chat["id"]
+    me, scope = teams.my_name(), sources_for(chat, alone)
     sources = [s.partition("=")[0] for s in scope]
     talk = engine.data(f"the chat with {chat['title']}", teams.render(rows)[-12000:])
     facts = (f"Now it is {time.strftime('%A %Y-%m-%d %H:%M')}. You help {me} answer a Teams chat ({chat['kind']}: {chat['title']}). "
@@ -74,7 +94,7 @@ def draft(chat_id: str, asked: bool = False, step=lambda text: None) -> dict | N
     offer = plan["handover"]
     trace["handover"] = offer if offer["useful"] and offer["session"] in {s["name"] for s in live} else None
     if not plan["needs_reply"] and not asked:
-        return _save(chat_id, last, "skipped", "", 0, plan["reason"], trace)
+        return {"status": "skipped", "text": "", "confidence": 0, "why": plan["reason"], "trace": trace}
 
     lookups = [q for q in plan["lookups"] if q["source"] in sources][:cfg["swarm_size"]]
     run = engine.current_run()
@@ -128,7 +148,7 @@ def draft(chat_id: str, asked: bool = False, step=lambda text: None) -> dict | N
     if written["needs_person"]:
         problems.insert(0, written["why"])
     trace["problems"] = problems
-    return _save(chat_id, last, "waiting", written["text"].strip(), max(0.0, min(1.0, written["confidence"])), written["why"], trace)
+    return {"status": "waiting", "text": written["text"].strip(), "confidence": max(0.0, min(1.0, written["confidence"])), "why": written["why"], "trace": trace}
 
 
 def _save(chat, trigger, status, text, confidence, why, trace) -> dict:

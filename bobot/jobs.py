@@ -121,7 +121,19 @@ def working_hours(now: float | None = None) -> bool:
     return t.tm_wday in cfg["work_days"] and cfg["work_start"] <= t.tm_hour < cfg["work_end"]
 
 
-def due(now: float) -> list[str]:
+class Watch:
+    """Notices new Teams messages from the unread count in the tab's title."""
+
+    def __init__(self):
+        self.count, self.news = None, False
+
+    def look(self):
+        before, self.count = self.count, teams.unread_count() if settings.load()["teams_watch"] else None
+        if None not in (before, self.count) and self.count > before:
+            self.news = True
+
+
+def due(now: float, watch: Watch | None = None) -> list[str]:
     cfg, st = settings.load(), store.state()
     if not cfg["autopilot"]:
         return []
@@ -137,16 +149,22 @@ def due(now: float) -> list[str]:
     if working_hours(now) and not TEAMS_JOBS & set(active()):
         if since("teams") > 86400:
             out.append("teams")
-        elif since("poll") > cfg["teams_poll_minutes"] * 60:
+        # While the title can be watched, the timed check is only for what it does not show: more messages in a chat that is unread already
+        elif (watch and watch.news) or since("poll") > (max(30, cfg["teams_poll_minutes"]) if watch and watch.count is not None else cfg["teams_poll_minutes"]) * 60:
             out.append("poll")
     return out
 
 
 def scheduler(stop: threading.Event):
+    watch = Watch()
     while not stop.wait(20):
         try:
+            if settings.load()["autopilot"] and working_hours():
+                watch.look()
             if "first" not in active():
-                for job in due(time.time()):
+                for job in due(time.time(), watch):
+                    if job in TEAMS_JOBS:
+                        watch.news = False
                     start(job)
         except Exception:
             log.exception("scheduler")

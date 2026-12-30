@@ -26,6 +26,7 @@ DEFAULTS = {
     # Teams
     "teams_url": "https://teams.cloud.microsoft/",
     "teams_poll_minutes": 10,
+    "teams_watch": True,  # look at the unread count in the title of an open Teams tab, and check at once when it goes up
     "teams_history": 60,
     "teams_skip_unread_on_sync": True,  # opening a chat marks it as read
     "work_days": [0, 1, 2, 3, 4],

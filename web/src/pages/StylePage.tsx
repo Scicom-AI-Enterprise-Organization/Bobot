@@ -3,6 +3,7 @@ import { PenLine } from "lucide-react";
 import { useState } from "react";
 import { act, ago, api, useApi } from "../api";
 import type { PageProps } from "../App";
+import { Playground } from "./Playground";
 
 type Style = Record<string, unknown> & { examples: { situation: string; reply: string }[]; from_messages?: number; learned?: number; edited?: number };
 const TEXTS = [["summary", "In short"], ["tone", "Tone"], ["length", "Length"], ["punctuation", "Capitals and punctuation"]] as const;
@@ -32,6 +33,7 @@ export function StylePage({ overview }: PageProps) {
       <PageHeader title="Your style" meta={`Learned from ${data.from_messages ?? 0} of your messages, ${ago(data.learned)}${data.edited ? " · edited by you" : ""}`}
         description="Every reply is written with this. Change anything that does not sound like you."
         actions={<><Button variant="outline" disabled={busy} onClick={learn}>Learn again</Button><Button disabled={!Object.keys(edit).length} onClick={save}>Save changes</Button></>} />
+      <Playground unsaved={Object.keys(edit).length > 0} />
       <div className="grid gap-page-gap lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>How you write</CardTitle></CardHeader>

@@ -170,6 +170,32 @@ def recent(chat: str, limit: int = 40) -> list[dict]:
 
 # Jobs --------------------------------------------------------------------
 
+TITLES = """if application "Google Chrome" is not running then return ""
+set out to ""
+with timeout of 10 seconds
+tell application "Google Chrome"
+repeat with w in windows
+repeat with t in tabs of w
+if URL of t starts with "https://teams." then set out to out & (title of t) & linefeed
+end repeat
+end repeat
+end tell
+end timeout
+return out"""
+
+
+def unread_count() -> int | None:
+    """How many unread chats an open Teams tab shows in its title, "(3) Chat | ...". Costs nothing: no Claude run,
+    and only the titles of Teams tabs are read. None when there is no such tab, or this is not a Mac."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        done = subprocess.run(["osascript", "-e", TITLES], text=True, capture_output=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    counts = [int(m.group(1)) if (m := re.match(r"\((\d+)\)", t)) else 0 for t in done.stdout.splitlines() if "Microsoft Teams" in t]
+    return max(counts, default=None)
+
 def refresh_list() -> list[dict]:
     script = "await __bobot.list(300)"
     chats = _last(drive([script]), script)

@@ -1,5 +1,5 @@
 import {
-  Alert, AlertDescription, AlertTitle, Button, EmptyState, FilterChip, KeyValueList, Label, PageHeader, Person, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, Sheet,
+  Alert, AlertDescription, AlertTitle, Button, ConfirmDialog, EmptyState, FilterChip, KeyValueList, Label, PageHeader, Person, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, Sheet,
   SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, Switch, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea,
 } from "@aies-application/scicom-design-system/components";
 import { Info, Users } from "lucide-react";
@@ -19,10 +19,21 @@ export function PeoplePage({ overview }: PageProps) {
   const rows = (data ?? []).filter((c) => (!policy.length || policy.includes(c.policy)) && (!kind.length || kind.includes(c.kind)));
   const count = (f: (c: Chat) => boolean) => (data ?? []).filter(f).length;
   const open = data?.find((c) => c.id === openId);
+  const [asking, setAsking] = useState(false);
+  const answered = (data ?? []).filter((c) => c.policy !== "ignore" && c.kind !== "bot" && c.kind !== "channel");
+  const toDraft = answered.filter((c) => c.policy === "auto"), toAuto = answered.filter((c) => c.policy === "draft");
+  const all = async (policy: Policy, done: string) => { await act(api("/chats/policy", "POST", { policy }), done); void reload(); };
   const autoOff = overview && overview.settings.reply_mode !== "auto" && count((c) => c.policy === "auto") > 0;
   return (
     <>
-      <PageHeader title="People and chats" description="Who Bobot answers and who it ignores. It suggests a choice for each chat. Yours always wins." />
+      <PageHeader title="People and chats" description="Who Bobot answers and who it ignores. It suggests a choice for each chat. Yours always wins."
+        actions={answered.length > 0 && <>
+          {toDraft.length > 0 && <Button variant="outline" onClick={() => all("draft", "All chats: draft for me")}>Draft for me in all</Button>}
+          {toAuto.length > 0 && <Button onClick={() => setAsking(true)}>Reply automatically in all</Button>}
+        </>} />
+      <ConfirmDialog tone="primary" open={asking} onOpenChange={setAsking} title={`Reply automatically in ${answered.length} chats?`}
+        description={`${answered.map((c) => c.title).join(", ")}. Replies go out under your name when every check passes, and people are not told that Bobot wrote them. Ignored chats stay ignored.`}
+        confirmLabel="Reply automatically in all" onConfirm={() => all("auto", "All chats: reply automatically")} />
       {autoOff && (
         <Alert><Info /><AlertTitle>Automatic replies are off for everyone</AlertTitle>
           <AlertDescription>Chats set to automatic get a draft until you turn on automatic replies in Settings.</AlertDescription></Alert>

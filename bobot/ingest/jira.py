@@ -15,7 +15,7 @@ import urllib.request
 
 from .. import privacy, settings, store
 
-FIELDS = "summary,description,status,issuetype,priority,labels,assignee,reporter,updated,project,comment"
+FIELDS = "summary,description,status,issuetype,priority,labels,assignee,reporter,updated,project,comment,created,resolutiondate,statuscategorychangedate"
 SERVICE = "bobot-jira"
 
 
@@ -102,6 +102,12 @@ def waiting_for(comments: list[dict], me: str) -> dict | None:
     return None
 
 
+def dates(f: dict) -> dict:
+    """When it was raised and when it was done."""
+    done = ((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done"
+    return {"created": f.get("created") or "", "solved": (f.get("resolutiondate") or f.get("statuscategorychangedate") or "") if done else ""}
+
+
 def save(issue: dict, site: str, me: str = ""):
     f = issue["fields"]
 
@@ -121,20 +127,20 @@ def save(issue: dict, site: str, me: str = ""):
     meta = {"key": issue["key"], "status": name("status"), "type": name("issuetype"), "priority": name("priority"),
             "assignee": name("assignee", "displayName"), "project": name("project"), "url": f"https://{site}/browse/{issue['key']}",
             "mine": bool(me) and name("assignee", "accountId") == me, "closed": ((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done",
-            "waiting": waiting_for(comments, me) if me else None}
+            "waiting": waiting_for(comments, me) if me else None, **dates(f)}
     store.kb("jira").put(f"jira:{issue['key']}", "issue", privacy.redact(f"{issue['key']} {f.get('summary', '')}"), privacy.redact(body),
                          name("project", "key") or issue["key"].split("-")[0], when, len(body), updated, meta)
 
 
 def sync(progress=lambda text: None) -> dict:
-    """Issues the person has, raised or watches. The first time: half a year, and every open issue assigned to them however old. After that: what changed."""
+    """Issues the person has, raised or watches. The first time: half a year, every open issue assigned to them however old, and what they solved in a year. After that: what changed."""
     cfg, st, n, page = settings.load(), store.state(), 0, None
     started, last = time.time(), st.note("jira_read")
     # Minutes back from now, so the time zone of the Jira profile does not matter
     window = f"-{int((started - last) / 60) + 10}m" if last else "-180d"
     jql = f"(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= {window}"
     if not last:
-        jql = f"({jql}) OR (assignee = currentUser() AND statusCategory != Done)"
+        jql = f"({jql}) OR (assignee = currentUser() AND (statusCategory != Done OR resolved >= -365d))"
     jql += " ORDER BY updated DESC"
     me = _get("/rest/api/3/myself").get("accountId", "")
     while True:

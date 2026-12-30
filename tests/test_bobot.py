@@ -475,6 +475,65 @@ def test_a_draft_is_sent_once(chat, sender):
     assert reply.draft("c1") is None  # the person has the last word
 
 
+def test_the_playground_saves_and_sends_nothing(chat, sender):
+    from bobot import reply
+    from bobot.ingest import teams
+    before = teams.recent("c1")
+    out = reply.try_out("c1", [{"me": False, "text": "is falcon done?"}])
+    assert out["text"] == "yup green" and not out["alone"]
+    go_automatic(chat)
+    assert reply.try_out("c1", [{"me": False, "text": "is falcon done?"}])["alone"]
+    stranger = reply.try_out("", [{"me": False, "text": "hi"}, {"me": True, "text": "yo"}, {"me": False, "text": "done?"}])
+    assert stranger["status"] == "waiting" and not stranger["alone"]
+    assert teams.recent("c1") == before and sender == [] and chat.value("SELECT COUNT(*) FROM drafts") == 0
+
+
+def test_all_answered_chats_change_at_once(chat):
+    from fastapi.testclient import TestClient
+
+    from bobot import settings
+    from bobot.server import app
+    web = TestClient(app, base_url="http://127.0.0.1", headers={"x-bobot": settings.key()})
+    policies = lambda: {r["id"]: (r["policy"], r["policy_by"]) for r in chat.all("SELECT id,policy,policy_by FROM chats")}
+    before = policies()
+    assert web.post("/api/chats/policy", json={"policy": "ignore"}).status_code == 400 and policies() == before
+    assert web.post("/api/chats/policy", json={"policy": "auto"}).status_code == 200
+    assert policies() == {**before, "c1": ("auto", "you")}  # the ignored ones stay as they are
+    web.post("/api/chats/policy", json={"policy": "draft"})
+    assert policies()["c1"] == ("draft", "you")
+
+
+def test_insights_count_what_was_read(chat):
+    from bobot import insights, store
+    from bobot.ingest import teams
+    store.kb("teams").run("DELETE FROM messages")
+    chat.run("INSERT INTO chats(id,kind,title,policy) VALUES('c3','group','Team','draft')")
+    at = int(time.mktime((2026, 12, 28, 10, 0, 0, 0, 0, -1)) * 1000)  # a Monday
+    minute = 60_000
+    teams.save_messages({"id": "c1", "messages": [
+        {"ts": at, "who": "Wei Ling", "text": "is it done?"}, {"ts": at + minute, "who": "Wei Ling", "text": "hello"}, {"ts": at + 5 * minute, "who": "Aina Yusof", "text": "yup"},
+        {"ts": at + 7 * minute, "who": "Wei Ling", "text": "thanks"}, {"ts": at + 3000 * minute, "who": "Aina Yusof", "text": "morning"}]})
+    teams.save_messages({"id": "c3", "messages": [{"ts": at, "who": "Ben", "text": "lunch where?"}, {"ts": at + 1, "who": "Ben", "text": "Aina can you check"}, {"ts": at + 2, "who": "Workflows", "text": "why?"}]})
+    t = insights.talk()
+    assert t["messages"] == 7 and t["mine"][0][10] == 1 and t["theirs"][0][10] == 5
+    assert {r["name"]: r["n"] for r in t["asks"]} == {"Wei Ling": 1, "Ben": 1}
+    assert t["my_wait"] == 300 and t["answers_me"] == [{"name": "Wei Ling", "n": 1, "wait": 120}]
+
+
+def test_insights_measure_issues(home):
+    from bobot import insights
+    from bobot.ingest import jira
+    stamp = lambda days: time.strftime("%Y-%m-%dT%H:%M:%S.000+0800", time.localtime(time.time() - days * 86400))
+
+    def issue(n, made, done=None, who="me"):
+        jira.save({"key": f"OPS-{n}", "fields": {"summary": "x", "created": stamp(made), "resolutiondate": done is not None and stamp(done) or None, "assignee": {"accountId": who},
+                                                "status": {"name": "s", "statusCategory": {"key": "new" if done is None else "done"}}, "project": {"key": "OPS", "name": "Ops"}}}, "a.atlassian.net", "me")
+    issue(1, 10, 8), issue(2, 30, 10), issue(3, 500, 400), issue(4, 100), issue(5, 9, 8, who="ben")
+    j = insights.issues()
+    assert j["solved"] == 3 and round(j["median"]) == 20 and j["open"] == 1 and j["age"][-1]["n"] == 1 and sum(m["n"] for m in j["months"]) == 2
+    assert insights.issues(days=90)["solved"] == 2
+
+
 def test_a_rewritten_draft_is_not_sent_on_an_old_approval(chat, sender):
     from bobot import reply
     seen = reply.draft("c1")
@@ -581,6 +640,30 @@ def test_jira_shows_mentions_you_have_not_answered():
     assert jira.waiting_for([said("ben", "1", "me"), said("ben", "2")], "me") == {"who": "ben", "text": "@me updated", "id": "1"}
     assert jira.waiting_for([said("ben", "1", "me"), said("me", "2")], "me") is None
     assert jira.waiting_for([said("ben", "1", "wei")], "me") is None
+
+
+def test_a_higher_unread_count_starts_a_check(home, monkeypatch):
+    import subprocess as sp
+
+    from bobot import jobs, settings, store
+    from bobot.ingest import teams
+    settings.save({"autopilot": True, "jira_enabled": False, "work_days": list(range(7)), "work_start": 0, "work_end": 24})
+    now = time.time()
+    for job in ("local", "teams", "poll"):
+        store.state().run("INSERT INTO runs(job,status,started) VALUES(?,'done',?)", job, now - 900)
+    monkeypatch.setattr(teams.sys, "platform", "darwin")
+    title = [""]
+    monkeypatch.setattr(teams.subprocess, "run", lambda *a, **k: sp.CompletedProcess(a, 0, title[0], ""))
+    watch = jobs.Watch()
+    watch.look()
+    assert watch.count is None and jobs.due(now, watch) == ["poll"]  # no tab: the timer of 10 minutes
+    for text, count, wanted in (("Chat | A | Microsoft Teams\n", 0, []), ("(2) Chat | Microsoft Teams\n(1) Chat | (9) x | Microsoft Teams\n", 2, ["poll"])):
+        title[0] = text
+        watch.look()
+        assert watch.count == count and jobs.due(now, watch) == wanted
+    watch.news, title[0] = False, "(1) Chat | Microsoft Teams\n"  # read elsewhere: nothing new
+    watch.look()
+    assert jobs.due(now, watch) == [] and jobs.due(now + 1000, watch) == ["poll"]
 
 
 def test_hand_over_and_its_result(home, monkeypatch):

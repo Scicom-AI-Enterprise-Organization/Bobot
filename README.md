@@ -4,6 +4,8 @@ An agent that runs on your own computer, learns how you work and write, and draf
 
 - **Learns from three places, kept apart:** this computer, Teams and Jira. Each has its own knowledge base in its own file.
 - **Answers like you:** it studies the messages you wrote and keeps a style you can read and edit.
+- **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
+- **Shows your work in numbers:** when you are active, who asks and answers the most, and how long your Jira issues take.
 - **You choose who it answers:** ignore, draft or automatic, for each chat.
 - **Works as a swarm:** a planner, several researchers side by side, a writer and a checker for every reply.
 - **Thinks with Claude Code or Codex**, with your own sign-in. It starts with Claude Opus; change the engine or model in Settings. Chrome is always driven by Claude.
@@ -51,7 +53,7 @@ flowchart LR
 |---|---|---|
 | This computer | Maps every folder and reads documents, code and samples of data | Only files that are new or changed; forgets files that are gone |
 | Teams | The newest messages of each chat in your sidebar that is not ignored | Only messages newer than the last one read |
-| Jira | Every open issue assigned to you, and what you have, raised or watch from the last 180 days | Only issues that changed |
+| Jira | Every open issue assigned to you, what you solved in a year, and what you have, raised or watch from the last 180 days | Only issues that changed |
 | Knowledge graph, people and style | Everything | Projects with changed documents (at most once a day), chats with 15 or more new messages |
 
 ## What keeps it safe
@@ -72,6 +74,7 @@ flowchart LR
 - Bobot sees the chats Teams shows in the sidebar, and not channels.
 - Claude in Chrome hides text that looks like a cookie or a query string. It shows as `[hidden by the browser]`.
 - Reading and sending depend on how the Teams page is built. If Microsoft changes it, `bobot/browser/teams.js` is the file to fix. Until then Bobot stops with an error instead of guessing.
+- **New messages are noticed within about 20 seconds** when Teams is open in a Chrome tab: Bobot looks at the unread count in its title and starts Claude only when that goes up. macOS may ask once if Bobot may control Chrome. Without that tab, or on Linux, it checks on a timer.
 - Every check of Teams is a Claude run, so checking often uses more of your plan. **Activity** shows what each job used. A smaller browser model in Settings lowers it.
 
 ## Commands
@@ -94,6 +97,7 @@ flowchart LR
 | `bobot/browser/` | The script that runs in the Teams page, and the hook that guards the browser |
 | `bobot/learn.py`, `bobot/reply.py` | Learning and the reply swarm |
 | `bobot/engine.py`, `bobot/kb_mcp.py` | Locked-down Claude and Codex runs, and the search tools they get |
+| `bobot/insights.py` | The numbers on the Insights page |
 | `bobot/agents.py` | agent-agent |
 | `bobot/jobs.py`, `bobot/server.py` | The scheduler and the dashboard's API |
 | `web/` | The dashboard |

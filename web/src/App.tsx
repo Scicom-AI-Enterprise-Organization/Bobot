@@ -1,11 +1,12 @@
 import {
   AppShell, Badge, EmptyState, Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, Sidebar, SidebarItem, SidebarSection, TopBar, TopBarTools,
 } from "@aies-application/scicom-design-system/components";
-import { Activity, BookOpen, Bot, KeyRound, LayoutDashboard, MessageSquareReply, PenLine, Settings as Gear, SquareKanban, Users } from "lucide-react";
+import { Activity, BookOpen, Bot, ChartColumn, KeyRound, LayoutDashboard, MessageSquareReply, PenLine, Settings as Gear, SquareKanban, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NO_KEY, type Overview, useApi } from "./api";
 import { ActivityPage } from "./pages/ActivityPage";
 import { AgentsPage } from "./pages/AgentsPage";
+import { InsightsPage } from "./pages/InsightsPage";
 import { JiraPage } from "./pages/JiraPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -16,6 +17,7 @@ import { StylePage } from "./pages/StylePage";
 
 const PAGES = {
   overview: { label: "Overview", icon: <LayoutDashboard />, page: OverviewPage },
+  insights: { label: "Insights", icon: <ChartColumn />, page: InsightsPage },
   replies: { label: "Replies", icon: <MessageSquareReply />, page: RepliesPage },
   people: { label: "People and chats", icon: <Users />, page: PeoplePage },
   style: { label: "Your style", icon: <PenLine />, page: StylePage },
@@ -26,7 +28,7 @@ const PAGES = {
   settings: { label: "Settings", icon: <Gear />, page: SettingsPage },
 } as const;
 type Key = keyof typeof PAGES;
-const GROUPS: [string, Key[]][] = [["Work", ["overview", "replies", "people", "style"]], ["What Bobot knows", ["knowledge", "jira"]], ["System", ["agents", "activity", "settings"]]];
+const GROUPS: [string, Key[]][] = [["Work", ["overview", "insights", "replies", "people", "style"]], ["What Bobot knows", ["knowledge", "jira"]], ["System", ["agents", "activity", "settings"]]];
 const here = (): Key => { const k = location.hash.slice(2).split("/")[0]; return k in PAGES ? (k as Key) : "overview"; };
 
 export function App() {

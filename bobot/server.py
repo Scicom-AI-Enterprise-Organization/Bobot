@@ -1,6 +1,7 @@
 """The dashboard's API. Listens on this computer only."""
 import hmac
 import json
+import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, jobs, learn, reply, settings, store
+from . import agents, insights, jobs, learn, reply, settings, store
 from .ingest import teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -166,6 +167,20 @@ def change_chat(chat_id: str, change: ChatChange):
     return _chat(chat_id)
 
 
+class PolicyForAll(BaseModel):
+    policy: str
+
+
+@app.post("/api/chats/policy")
+def change_all(body: PolicyForAll):
+    """Every chat Bobot answers, at once. Ignored chats stay ignored."""
+    if body.policy not in ("draft", "auto"):
+        raise HTTPException(400, "policy must be draft or auto")
+    store.state().run("UPDATE chats SET policy=?, policy_by='you', reason='You chose this for all chats' WHERE policy IN ('draft','auto') AND policy<>? "
+                      "AND kind IN ('dm','group','meeting')", body.policy, body.policy)
+    return chats()
+
+
 @app.get("/api/messages")
 def messages(chat: str, limit: int = 40):
     return teams.recent(_chat(chat)["id"], max(1, min(limit, 200)))
@@ -239,6 +254,62 @@ def save_style(body: dict):
         raise HTTPException(400, "Unknown part of the style")
     store.state().set_note("style", {**old, **body, "edited": time.time()})
     return style()
+
+
+class Said(BaseModel):
+    me: bool = False
+    text: str
+
+
+class Try(BaseModel):
+    chat: str = ""
+    said: list[Said]
+
+
+_tries: dict[str, dict] = {}  # kept in memory only
+
+
+@app.post("/api/try")
+def try_reply(body: Try):
+    if body.chat:
+        _chat(body.chat)
+    if not body.said or len(body.said) > 20 or any(not m.text.strip() or len(m.text) > 4000 for m in body.said) or body.said[-1].me:
+        raise HTTPException(400, "Write a message first")
+    if "playground" in jobs.active():
+        raise HTTPException(400, "The last one is still being answered")
+    token = secrets.token_hex(8)
+    mine = _tries[token] = {"step": "Starting", "result": None, "error": ""}
+    while len(_tries) > 20:
+        _tries.pop(next(iter(_tries)))
+
+    def work(progress):
+        def step(text):
+            mine["step"] = text
+            progress(text)
+        try:
+            mine["result"] = reply.try_out(body.chat, [m.model_dump() for m in body.said], step)
+        except Exception as e:
+            mine["error"] = str(e)[:300]
+            raise
+        return {"tried": 1}
+
+    jobs.start("playground", work)
+    return {"token": token}
+
+
+@app.get("/api/try/{token}")
+def tried(token: str):
+    if token not in _tries:
+        raise HTTPException(404, "Not here any more")
+    return _tries[token]
+
+
+# Insights ------------------------------------------------------------------
+
+@app.get("/api/insights")
+def get_insights(days: int = 0):
+    days = max(0, min(days, 3650))
+    return {"talk": insights.talk(days), "issues": insights.issues(days)}
 
 
 # Agents --------------------------------------------------------------------
