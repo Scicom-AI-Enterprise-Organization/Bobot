@@ -49,7 +49,7 @@ def progress() -> dict[str, dict]:
     def add(key, task):
         w = work.get(task)
         if w and (key not in out or w["given"] > out[key]["given"]):
-            out[key] = {"session": w["session"], "status": w["status"], "note": w["note"], "given": w["given"], "why": ""}
+            out[key] = {"task": task, "session": w["session"], "status": w["status"], "note": w["note"], "given": w["given"], "why": ""}
     for w in work.values():
         for key in _split(w["title"]):
             add(key, w["task"])
@@ -60,7 +60,7 @@ def progress() -> dict[str, dict]:
         if r["task"]:
             add(r["key"], r["task"])
         elif r["key"] not in out:
-            out[r["key"]] = {"session": "", "status": "person", "note": "", "given": r["created"], "why": r["why"]}
+            out[r["key"]] = {"task": None, "session": "", "status": "person", "note": "", "given": r["created"], "why": r["why"]}
     return out
 
 

@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS drafts(
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, job TEXT, status TEXT, detail TEXT DEFAULT '', started REAL, ended REAL, calls INTEGER DEFAULT 0, cost REAL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS handovers(id INTEGER PRIMARY KEY, task INTEGER, session TEXT, title TEXT, note TEXT, chat TEXT, origin TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS work(task INTEGER PRIMARY KEY, session TEXT, title TEXT, status TEXT, note TEXT, given REAL, started REAL, ended REAL);
+CREATE TABLE IF NOT EXISTS news(id INTEGER PRIMARY KEY, task INTEGER, ts REAL, who TEXT, status TEXT, text TEXT);
+CREATE INDEX IF NOT EXISTS news_task ON news(task);
 CREATE TABLE IF NOT EXISTS tickets(key TEXT PRIMARY KEY, task INTEGER, why TEXT DEFAULT '', created REAL);
 CREATE TABLE IF NOT EXISTS notes(key TEXT PRIMARY KEY, value TEXT, updated REAL);
 """

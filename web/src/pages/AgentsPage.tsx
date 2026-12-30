@@ -4,9 +4,10 @@ import {
 } from "@aies-application/scicom-design-system/components";
 import { Bot, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { act, type Agent, ago, api, type Run, useApi, useTab, type Work } from "../api";
+import { act, type Agent, ago, api, type Run, useApi, usePart, useTab, type Work } from "../api";
 import type { PageProps } from "../App";
 import { spent, WorkChart, worked } from "./WorkChart";
+import { WorkPage } from "./WorkPage";
 
 type Agents = { up: boolean; error?: string; sessions: Agent[]; work: Work[]; runs: Run[] };
 const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", string]> = {
@@ -15,10 +16,15 @@ const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", stri
 export const State = ({ s }: { s: string }) => { const [v, w] = STATUS[s] ?? (["default", s] as const); return <Badge variant={v} dot>{w}</Badge>; };
 
 export function AgentsPage(_: PageProps) {
+  const part = usePart();
+  return /^\d+$/.test(part) ? <WorkPage key={part} task={part} /> : <AgentsList />;
+}
+
+function AgentsList() {
   const { data, reload } = useApi<Agents>("/agents", 8000);
   const [give, setGive] = useState<{ session: string; title?: string; note?: string } | null>(null);
   const [tab, setTab] = useTab(["work", "sessions"]);
-  const stuck = (data?.work ?? []).filter((w) => w.status === "blocked" && !data?.work.some((a) => a.title.startsWith("Answer: ") && w.title.startsWith(a.title.slice(8)) && a.given > w.given));
+  const stuck = (data?.work ?? []).filter((w) => w.status === "blocked");
   return (
     <>
       <PageHeader title="Agents" description="Claude Code and Codex sessions on this computer, through agent-agent. Hand work to one, and its result is used when Bobot answers the chat it came from."
@@ -27,8 +33,8 @@ export function AgentsPage(_: PageProps) {
       {stuck.map((w) => (
         <Alert key={w.task} variant="warn"><TriangleAlert /><AlertTitle>{w.session} needs you: {w.title}</AlertTitle>
           <AlertDescription>
-            <p className="max-h-80 overflow-auto whitespace-pre-wrap" tabIndex={0}>{w.note || "It did not say why."}</p>
-            <Button className="mt-2" size="sm" variant="outline" onClick={() => setGive({ session: w.session, title: `Answer: ${w.title}`, note: `This is about card #${w.task}, which is blocked. Go on with it.\n\n` })}>Answer {w.session}</Button>
+            <p className="line-clamp-2">{w.note || "It did not say why."}</p>
+            <Button asChild className="mt-2" size="sm" variant="outline"><a href={`#/agents/${w.task}`}>Open and reply</a></Button>
           </AlertDescription></Alert>
       ))}
       {data && <WorkChart work={data.work} runs={data.runs} />}
@@ -55,9 +61,9 @@ export function AgentsPage(_: PageProps) {
               <TableHeader><TableRow><TableHead>Work</TableHead><TableHead>Agent</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Time worked</TableHead><TableHead>Latest news or result</TableHead><TableHead>Given</TableHead></TableRow></TableHeader>
               <TableBody>{data?.work.map((h) => (
                 <TableRow key={h.task}>
-                  <TableCell className="max-w-80 font-medium whitespace-normal">{h.title}</TableCell><TableCell>{h.session}</TableCell><TableCell><State s={h.status} /></TableCell>
+                  <TableCell className="max-w-80 font-medium whitespace-normal"><a className="text-primary-text hover:underline" href={`#/agents/${h.task}`}>{h.title}</a></TableCell><TableCell>{h.session}</TableCell><TableCell><State s={h.status} /></TableCell>
                   <TableCell className="text-right tabular-nums">{h.started ? spent(worked(h) ?? 0) : ""}</TableCell>
-                  <TableCell className="max-w-160 whitespace-normal text-text-2"><Note text={h.note} /></TableCell><TableCell>{ago(h.given)}</TableCell>
+                  <TableCell className="max-w-160 whitespace-normal text-text-2"><div className="line-clamp-3">{h.note}</div></TableCell><TableCell>{ago(h.given)}</TableCell>
                 </TableRow>
               ))}</TableBody>
             </Table>
@@ -65,16 +71,6 @@ export function AgentsPage(_: PageProps) {
         </TabsContent>
       </Tabs>
       {give !== null && <HandoverSheet {...give} onClose={() => { setGive(null); void reload(); }} />}
-    </>
-  );
-}
-
-function Note({ text }: { text: string }) {
-  const [all, setAll] = useState(false);
-  return (
-    <>
-      <div className={all ? "whitespace-pre-wrap" : "line-clamp-3"}>{text}</div>
-      {text.length > 240 && <button type="button" className="text-primary-text hover:underline" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}
     </>
   );
 }

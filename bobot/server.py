@@ -209,7 +209,7 @@ def drafts(status: str = "waiting"):
         r["last"] = teams.recent(r["chat"], 6)
         offer = r["trace"].get("handover")
         r["handed"] = offer and store.state().one(
-            "SELECT COALESCE(w.status,'todo') status, COALESCE(w.note,'') note FROM handovers h LEFT JOIN work w ON w.task=h.task WHERE h.chat=? AND h.title=? ORDER BY h.id DESC",
+            "SELECT h.task, COALESCE(w.status,'todo') status, COALESCE(w.note,'') note FROM handovers h LEFT JOIN work w ON w.task=h.task WHERE h.chat=? AND h.title=? ORDER BY h.id DESC",
             r["chat"], agents.short(offer["title"]))
         if r["handed"] and "Handed over from Bobot." in r["handed"]["note"]:
             r["handed"]["note"] = ""  # still what was asked
@@ -359,11 +359,48 @@ class HandOver(BaseModel):
 @app.post("/api/agents/handover")
 def hand_over(body: HandOver):
     out = agents.hand_over(body.session, body.title, body.note, body.chat)
-    try:
-        agents.track()  # so it shows at once
-    except agents.AgentsError:
-        pass
+    _track()  # so it shows at once
     return out
+
+
+def _track():
+    try:
+        agents.track()
+    except agents.AgentsError:
+        pass  # what is known is still shown
+
+
+@app.get("/api/agents/work/{task}")
+def one_work(task: int):
+    _track()
+    out = agents.one(task)
+    if not out:
+        raise HTTPException(404, "Bobot does not know this work")
+    try:
+        agent = next((s for s in agents.sessions() if s["name"] == out["session"]), None)
+    except agents.AgentsError:
+        agent = None
+    keys = {k for k, p in tickets.progress().items() if p["task"] == task}
+    found = [{"key": m["key"], "title": r["title"], "url": m["url"]} for r in store.kb("jira").all("SELECT title,meta FROM items") if (m := json.loads(r["meta"]))["key"] in keys]
+    return {**out, "agent": agent, "issues": found}
+
+
+class Say(BaseModel):
+    text: str
+
+
+@app.post("/api/agents/work/{task}/say")
+def say_work(task: int, body: Say):
+    agents.say(task, body.text)
+    _track()
+    return {"ok": True}
+
+
+@app.post("/api/agents/work/{task}/close")
+def close_work(task: int):
+    agents.close(task)
+    _track()
+    return {"ok": True}
 
 
 # Settings and jobs ---------------------------------------------------------

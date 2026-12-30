@@ -905,3 +905,40 @@ def test_api_answers_only_the_dashboard(chat, monkeypatch):
     assert ok.get("/api/messages", params={"chat": "c1"}).json()[1]["text"] == "is the build green?"
     for path in ("/api/drafts", "/api/kb/teams/groups", "/api/kb/teams/graph", "/api/folders", "/api/jira", "/api/style", "/api/runs", "/api/settings"):
         assert ok.get(path).status_code == 200, path
+
+
+def test_the_person_can_answer_an_agent(home, monkeypatch):
+    from bobot import agents
+    card = {"id": 7, "title": "Upload calls", "note": "From dev\n\nHanded over from Bobot. When done", "status": "todo", "owner": "falcon", "by": "you", "created_at": "2026-12-11T10:00:00+08:00"}
+    state = {"sessions": [{"name": "falcon", "num": 1, "agent": "claude", "status": "idle", "cwd": "/x"}], "tasks": [card], "events": []}
+    ops = []
+
+    def call(path, body=None):
+        if body:
+            ops.append((body["op"], body["args"]))
+            if body["op"] == "task_update":
+                card.update(status=body["args"]["status"])
+            return {"ok": True}
+        return json.loads(json.dumps(state))
+    monkeypatch.setattr(agents, "_call", call)
+    agents.track()
+    assert agents.one(7)["news"] == [] and agents.one(8) is None
+    card.update(status="blocked", note="I need a key", since="2026-12-11T10:05:00+08:00", updated_at="2026-12-11T10:05:00+08:00")
+    agents.track(), agents.track()
+    assert [(n["who"], n["status"], n["text"]) for n in agents.one(7)["news"]] == [("falcon", "blocked", "I need a key")]
+    agents.say(7, " Use the dev key ")
+    assert [o for o, _ in ops] == ["send", "task_update"] and ops[0][1]["to"] == "falcon" and "Use the dev key" in ops[0][1]["message"] and "#7" in ops[0][1]["message"]
+    agents.track()
+    assert agents.work()[0]["status"] == "todo" and [n["who"] for n in agents.one(7)["news"]] == ["falcon", "you"]
+    card.update(status="done", note="87 calls uploaded", done_at="2099-12-11T10:20:00+08:00", updated_at="2099-12-11T10:20:00+08:00")
+    agents.track()
+    assert [n["text"] for n in agents.one(7)["news"]] == ["I need a key", "Use the dev key", "87 calls uploaded"]
+    for task, text in ((7, " "), (8, "hi")):
+        with pytest.raises(agents.AgentsError):
+            agents.say(task, text)
+    state["sessions"][0]["status"] = "ended"
+    with pytest.raises(agents.AgentsError, match="not running"):
+        agents.say(7, "one more")
+    assert len(ops) == 2
+    agents.close(7)
+    assert ops[-1] == ("task_update", {"id": "7", "status": "done"})

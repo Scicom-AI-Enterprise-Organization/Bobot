@@ -19,7 +19,7 @@ export type Chat = {
 export type Message = { chat: string; ts: number; who: string; me: number; text: string; re: string };
 export type Lookup = { question: string; source: string; answer: string; sure: boolean; facts: { fact: string; ref: string }[] };
 export type Draft = {
-  id: number; chat: string; title: string; kind: string; status: string; text: string; original: string; handed?: { status: string; note: string } | null; confidence: number; why: string; updated: number; last: Message[];
+  id: number; chat: string; title: string; kind: string; status: string; text: string; original: string; handed?: { task: number | null; status: string; note: string } | null; confidence: number; why: string; updated: number; last: Message[];
   trace: { sources?: string[]; plan?: { reason: string }; found?: Lookup[]; problems?: string[]; handover?: { session: string; title: string; note: string } | null };
 };
 export type Agent = { name: string; num: number; agent: string; status: string; folder: string; model: string; goal: string };
@@ -87,6 +87,18 @@ export function useTab<T extends string>(tabs: readonly T[]): [T, (tab: string) 
     return () => removeEventListener("hashchange", go);
   });
   return [tab, (t) => { location.hash = t === tabs[0] ? `#/${page}` : `#/${page}/${t}`; }];
+}
+
+/** What follows the page in the address: 315 in #/agents/315. */
+export function usePart(): string {
+  const read = () => location.hash.split("/")[2] ?? "";
+  const [part, setPart] = useState(read);
+  useEffect(() => {
+    const go = () => setPart(read());
+    addEventListener("hashchange", go);
+    return () => removeEventListener("hashchange", go);
+  }, []);
+  return part;
 }
 
 export async function act<T>(work: Promise<T>, done?: string): Promise<T | undefined> {

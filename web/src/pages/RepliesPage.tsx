@@ -107,7 +107,7 @@ function DraftCard({ d, changed }: { d: Draft; changed: () => void }) {
           <Alert><AlertTitle className="flex items-center gap-2">{d.handed ? <>{offer.session} has this work <State s={d.handed.status} /></> : `${offer.session} could do this work`}</AlertTitle>
             <AlertDescription>
               <p className="font-medium">{offer.title}</p><p className="whitespace-pre-wrap">{d.handed ? d.handed.note || "No news yet." : offer.note}</p>
-              {d.handed ? <a className="text-primary-text hover:underline" href="#/agents">Open Agents</a> : (
+              {d.handed ? <a className="text-primary-text hover:underline" href={`#/agents${d.handed.task ? `/${d.handed.task}` : ""}`}>Open and reply to {offer.session}</a> : (
                 <Button className="mt-2" size="sm" variant="outline" disabled={handing} onClick={async () => {
                   setHanding(true);
                   await act(api("/agents/handover", "POST", { ...offer, chat: d.chat }), `Handed over to ${offer.session}`);

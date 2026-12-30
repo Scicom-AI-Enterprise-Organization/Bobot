@@ -71,7 +71,7 @@ export function WorkChart({ work, runs }: { work: Work[]; runs: Run[] }) {
           <div className="grid grid-cols-[minmax(8rem,18rem)_1fr_5.5rem] items-center gap-x-4 text-sm">
             {rows.map((l) => (
               <div key={l.key} className="contents">
-                <div className="min-w-0 py-1.5"><div className="truncate font-medium">{l.who}</div><div className="truncate text-xs text-muted-foreground" title={l.what}>{l.what}</div></div>
+                <div className="min-w-0 py-1.5"><div className="truncate font-medium">{l.who}</div>{l.key === "own" ? <div className="truncate text-xs text-muted-foreground">{l.what}</div> : <a className="block truncate text-xs text-primary-text hover:underline" href={`#/agents/${l.key}`} title={l.what}>{l.what}</a>}</div>
                 <div className="relative h-full min-h-11">
                   {ticks.map((t) => <span key={t} aria-hidden className="absolute inset-y-0 w-px bg-border" style={{ left: `${at(t)}%` }} />)}
                   {l.bars.filter((b) => b.to >= start).map((b, i) => (
