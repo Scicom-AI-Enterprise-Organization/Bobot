@@ -91,8 +91,8 @@ class _Batch:
 
     def __enter__(self):
         self.db.lock.acquire()
-        self.outer = self.db.con.in_transaction  # inside another batch: that one decides
         try:
+            self.outer = self.db.con.in_transaction  # inside another batch: that one decides
             if not self.outer:
                 self.db.con.execute("BEGIN IMMEDIATE")
         except BaseException:
@@ -229,9 +229,13 @@ class KB(DB):
                 self.con.execute("INSERT OR IGNORE INTO mentions VALUES(?,?)", (i, grp))
             self.con.execute("DELETE FROM entities WHERE id NOT IN (SELECT entity FROM mentions)")
 
-    def forget_groups(self):
-        """Drop what was learned from projects that have no files left, for example after they were made private."""
+    def forget_groups(self, also=()):
+        """Drop what was learned from projects that have no files left, and from those in `also`."""
         with self.batch():
+            for grp in also:
+                self.con.execute("UPDATE entities SET summary='' WHERE id IN (SELECT entity FROM mentions WHERE grp=?)", (grp,))
+                for table in ("groups", "edges", "mentions"):
+                    self.con.execute(f"DELETE FROM {table} WHERE grp=?", (grp,))
             for table in ("groups", "edges", "mentions"):
                 self.con.execute(f"DELETE FROM {table} WHERE grp NOT IN (SELECT grp FROM items)")
             self.con.execute("DELETE FROM entities WHERE id NOT IN (SELECT entity FROM mentions)")

@@ -1,5 +1,5 @@
 (() => {
-  const V = 3, S = ms => new Promise(r => setTimeout(r, ms));
+  const V = 4, S = ms => new Promise(r => setTimeout(r, ms));
   const Q = (s, r = document) => [...r.querySelectorAll(s)];
   const txt = e => (e?.innerText || '').replace(/\u200b/g, '').trim();
   const KIND = { OneOnOneChat: 'dm', GroupChat: 'group', MeetingChat: 'meeting', BotChat: 'bot', SelfChat: 'self', Channel: 'channel' };
@@ -60,13 +60,16 @@
   const read = async (id, limit, since) => {
     const meta = await open(id), got = new Map();
     grab(got);
-    for (let i = 0, still = 0; i < 40 && got.size < limit && still < 3; i++) {
-      if (since && Math.min(...got.keys()) <= since) break;
+    // After the first time, go back to the last message known, however many there are
+    const far = () => since ? Math.min(...got.keys()) <= since : got.size >= limit;
+    let still = 0;
+    for (let i = 0; i < (since ? 80 : 40) && !far() && still < 3; i++) {
       const p = pane(); if (!p) break;
       const n = got.size; p.scrollTop = 0; await S(900); grab(got);
       still = got.size === n ? still + 1 : 0;
     }
-    const messages = [...got.values()].filter(m => m.ts > (since || 0)).sort((a, b) => a.ts - b.ts).slice(-limit);
+    if (since && !far() && still < 3) throw Error('too many new messages to read back');
+    const messages = [...got.values()].filter(m => m.ts > (since || 0)).sort((a, b) => a.ts - b.ts).slice(since ? 0 : -limit);
     return { ...meta, messages };
   };
   let out = [], busy = false;
@@ -98,7 +101,9 @@
   const send = async (id, text, me, trigger, dry) => {
     await open(id);
     const seen = () => { const g = new Map(); grab(g); return [...g.values()]; };
-    if (seen().some(m => m.ts > trigger && m.who !== me)) return { ok: false, newer: true, error: 'New messages came in after this draft was written' };
+    // Yours count too: you may have answered by hand meanwhile
+    const newer = () => seen().some(m => m.ts > trigger) && { ok: false, newer: true, error: 'The chat has newer messages than this draft' };
+    if (newer()) return newer();
     const box = document.querySelector('[data-tid="ckeditor"][contenteditable="true"]');
     if (!box) return { ok: false, error: 'no composer' };
     if (txt(box)) return { ok: false, error: 'composer holds your unsent text' };
@@ -114,6 +119,7 @@
     if (!shows(id) || !button || button.getAttribute('data-track-thread-id') !== id) { await clear(); return { ok: false, error: 'the chat changed while typing' }; }
     if (dry) { await clear(); return { ok: true, dry: true, cleared: !txt(box) }; }
     if (window.__bobotSent) return { ok: false, error: 'this page already sent one reply', unsure: true };
+    if (newer()) { const no = newer(); await clear(); return no; }
     window.__bobotSent = true;
     const old = new Set(seen().map(m => m.ts));
     button.click();

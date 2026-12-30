@@ -24,9 +24,30 @@ def serve(port: int, open_page: bool):
     logging.getLogger("pypdf").setLevel(logging.CRITICAL)
     settings.home()
     if open_page:
-        threading.Timer(1.5, webbrowser.open, [f"http://127.0.0.1:{port}/?key={settings.key()}"]).start()
+        threading.Thread(target=open_dashboard, args=(port, 15), daemon=True).start()
     print(f"Bobot is at http://127.0.0.1:{port}/")
     uvicorn.run("bobot.server:app", host="127.0.0.1", port=port, log_level="warning")
+
+
+def open_dashboard(port: int, wait: float = 0) -> bool:
+    """Hand the key to the browser, but only once the server on this port has shown that it is this Bobot."""
+    import hmac
+    import secrets
+    import urllib.request
+
+    from . import settings
+    until = time.time() + wait
+    while True:
+        nonce = secrets.token_hex(16)
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/hello?nonce={nonce}", timeout=3) as r:
+                if hmac.compare_digest(str(json.load(r).get("proof")), settings.proof(nonce)):
+                    return webbrowser.open(f"http://127.0.0.1:{port}/#key={settings.key()}")
+        except (OSError, ValueError, AttributeError):
+            pass
+        if time.time() >= until:
+            return False
+        time.sleep(0.3)
 
 
 def run_job(job: str):
@@ -39,7 +60,7 @@ def run_job(job: str):
             last = row["detail"]
             print(last, flush=True)
         if row["status"] != "running":
-            print(f"{row['status']}: {row['calls']} Claude runs, ${row['cost']:.2f} at API prices")
+            print(f"{row['status']}: {row['calls']} agent runs, ${row['cost']:.2f} at API prices")
             sys.exit(row["status"] != "done")
         time.sleep(1)
 
@@ -141,7 +162,8 @@ def main():
     elif a.cmd == "settings":
         print(json.dumps(settings.load(), indent=2))
     elif a.cmd == "open":
-        webbrowser.open(f"http://127.0.0.1:{PORT}/?key={settings.key()}")
+        if not open_dashboard(PORT):
+            sys.exit("Bobot is not running. Start it with: bobot")
     elif a.cmd == "doctor":
         doctor()
     else:

@@ -102,7 +102,7 @@ def save(issue: dict, site: str):
         when = time.time()
     meta = {"key": issue["key"], "status": name("status"), "type": name("issuetype"), "priority": name("priority"),
             "assignee": name("assignee", "displayName"), "project": name("project"), "url": f"https://{site}/browse/{issue['key']}"}
-    store.kb("jira").put(f"jira:{issue['key']}", "issue", f"{issue['key']} {f.get('summary', '')}", privacy.redact(body),
+    store.kb("jira").put(f"jira:{issue['key']}", "issue", privacy.redact(f"{issue['key']} {f.get('summary', '')}"), privacy.redact(body),
                          name("project", "key") or issue["key"].split("-")[0], when, len(body), updated, meta)
 
 
@@ -113,14 +113,16 @@ def sync(progress=lambda text: None) -> dict:
     # Minutes back from now, so the time zone of the Jira profile does not matter
     window = f"-{int((started - last) / 60) + 10}m" if last else "-180d"
     jql = f"(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= {window} ORDER BY updated DESC"
-    while n < 2000:
+    while True:
         out = _get("/rest/api/3/search/jql", jql=jql, fields=FIELDS, maxResults=100, **({"nextPageToken": page} if page else {}))
         for issue in out.get("issues", []):
             save(issue, cfg["jira_site"])
             n += 1
         progress(f"{n} issues")
-        page = out.get("nextPageToken")
+        before, page = page, out.get("nextPageToken")
         if not page or out.get("isLast"):
             break
+        if page == before:  # do not count as read what was not
+            raise JiraError("Jira keeps sending the same page")
     st.set_note("jira_read", started)
     return {"issues": n}

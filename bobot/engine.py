@@ -114,12 +114,14 @@ CODEX_OFF = ("shell_tool unified_exec view_image image_generation apps plugins r
 
 
 def _codex(prompt, schema, system, sources, timeout, cwd) -> dict:
-    path = shutil.which("codex") or os.path.expanduser("~/.local/bin/codex")
+    path = os.path.realpath(shutil.which("codex") or os.path.expanduser("~/.local/bin/codex"))
     if not os.path.exists(path):
         raise EngineError("Codex is not installed. Choose Claude Code in Settings, or install Codex")
     (Path(cwd) / "schema.json").write_text(json.dumps(schema))
-    cmd = [path, "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "--web-search", "disabled",
+    cmd = [path, "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "--web-search", "disabled",
            "--no-subagents", "-c", 'approval_policy="never"', "-c", f"developer_instructions={json.dumps(system)}"]
+    # Its patch tool cannot be switched off and looks into a file before it is refused, so no file may be read but Codex itself
+    cmd += ["-c", 'default_permissions="bobot"', "-c", f'permissions.bobot.filesystem={{":minimal"="read",{json.dumps(path)}="read"}}']
     for feature in CODEX_OFF:
         cmd += ["--disable", feature]
     if sources:

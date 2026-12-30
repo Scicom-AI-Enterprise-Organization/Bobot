@@ -9,7 +9,7 @@ import type { PageProps } from "../App";
 
 const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", string]> = {
   waiting: ["warn", "Waiting for you"], sending: ["info", "Sending"], sent: ["good", "Sent"], failed: ["bad", "Not sent"], unsure: ["bad", "Check the chat"],
-  discarded: ["default", "Put aside"], skipped: ["default", "No reply needed"], replaced: ["default", "Replaced"],
+  discarded: ["default", "Put aside"], checked: ["default", "May have been sent"], skipped: ["default", "No reply needed"], replaced: ["default", "Replaced"],
 };
 
 export function RepliesPage({ refresh }: PageProps) {

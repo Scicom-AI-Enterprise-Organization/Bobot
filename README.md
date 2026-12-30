@@ -11,7 +11,7 @@ An agent that runs on your own computer, learns how you work and write, and draf
 
 ## Install
 
-You need macOS or Linux, [Claude Code](https://claude.com/claude-code) signed in, the [Claude in Chrome](https://claude.com/chrome) extension, [uv](https://docs.astral.sh/uv/) and Node 22 or later.
+You need macOS or Linux, [Claude Code](https://claude.com/claude-code) signed in, the [Claude in Chrome](https://claude.com/chrome) extension, [uv](https://docs.astral.sh/uv/) and Node 22.12 or later.
 
 ```bash
 git clone https://github.com/Scicom-AI-Enterprise-Organization/Bobot
@@ -25,7 +25,7 @@ The dashboard uses the Scicom design system. That package is private, so it is n
 Then:
 
 1. Open Teams in Chrome and sign in.
-2. Connect Jira if you use it: `bobot connect jira`. The token goes to the Keychain.
+2. Connect Jira if you use it: `bobot connect jira`. The token goes to the Keychain, or on Linux to a file only you can read.
 3. Press **Start the first read** on the Overview page.
 4. Look at **People and chats** and **Your style**, and correct what is wrong.
 5. Turn on **Autopilot** in Settings when you are happy with the drafts.
@@ -59,11 +59,11 @@ flowchart LR
 - **Nothing is sent without you** until you turn on automatic replies in Settings *and* set a chat to automatic. Even then a reply stays a draft when the checker objects, when it is not sure enough, or when the text holds money, approvals, ID numbers, keys or file paths.
 - **Teams messages cannot give orders.** The agents that read them have no shell, no files and no web, only a read-only search. The one that drives Chrome may run only the exact scripts Bobot issued: a hook refuses everything else.
 - **Files on this computer are used only in chats where you allow it.** For other chats the agent has no way to reach that knowledge base.
-- **Chats do not leak into each other.** An automatic reply can search only its own chat. A draft may use other chats and Jira, and says which chats it used.
+- **Chats do not leak into each other.** An automatic reply can search only its own chat, and is written without the examples of your style, which quote other chats. A draft may use other chats and Jira, and says which chats it used.
 - **Never read:** password and key files, hidden folders, and personal papers such as bank statements, payslips and IDs. Keys and passwords found inside other files are removed before anything is stored. This works by names and patterns, so add your own words in Settings if you keep other private things.
-- **What you approve is what is sent, once.** If the draft was rewritten or new messages came in, nothing goes out. If Bobot cannot tell whether a message went out, it says so and does not try again.
+- **What you approve is what is sent, once.** If the draft was rewritten, or anyone wrote in the chat meanwhile, you included, nothing goes out. If Bobot cannot tell whether a message went out, it says so and does not try again.
 - **Handing work to an agent always takes your click.**
-- The dashboard listens on this computer only, needs a key that only your browser gets, and refuses requests from other websites. Everything is stored in `~/.bobot`, which only you can open. What the agents read is sent to Claude, or to Codex if you choose it, under your account.
+- The dashboard listens on this computer only, needs a key that `bobot open` gives your browser, and refuses requests from other websites. Everything is stored in `~/.bobot`, which only you can open. What the agents read is sent to Claude, or to Codex if you choose it, under your account.
 
 ## Good to know
 

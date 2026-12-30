@@ -25,10 +25,18 @@ export type Draft = {
 export type Agent = { name: string; num: number; agent: string; status: string; folder: string; model: string; goal: string };
 export type Handover = { id: number; session: string; title: string; status: string; result: string; created: number };
 
+// `bobot open` puts the key after the #, which browsers never send. Kept for this address only.
+const given = /^#key=([\w-]+)$/.exec(location.hash)?.[1];
+if (given) {
+  localStorage.setItem("bobot", given);
+  history.replaceState(null, "", "#/");
+}
+const KEY = localStorage.getItem("bobot") ?? "";
+
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const r = await fetch(`/api${path}`, {
     method,
-    headers: { "x-bobot": "1", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    headers: { "x-bobot": KEY, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const out = await r.json().catch(() => ({ detail: "Bobot did not answer" }));

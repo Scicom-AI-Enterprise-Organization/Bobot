@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -35,18 +35,12 @@ async def only_the_dashboard(request: Request, call_next):
     """Other websites open in the same browser must not reach this: it can send messages as the person."""
     if (request.url.hostname or "") not in HOSTS:
         return JSONResponse({"detail": "This address is not allowed"}, 403)
-    if not hmac.compare_digest(request.cookies.get("bobot", ""), settings.key()):  # other people and programs on this computer
-        if hmac.compare_digest(request.query_params.get("key", ""), settings.key()):
-            answer = RedirectResponse("/")
-            answer.set_cookie("bobot", settings.key(), max_age=31536000, httponly=True, samesite="lax")  # lax: sent when a link opens the page, never with another site's requests
-            return answer
-        if request.url.path.startswith("/api/"):
-            return JSONResponse({"detail": "Open the dashboard with: bobot open"}, 401)
-        return PlainTextResponse("Open the dashboard with this command in a terminal: bobot open", 401)
-    if request.method not in ("GET", "HEAD") and request.headers.get("x-bobot") != "1":
-        return JSONResponse({"detail": "Only the dashboard may do this"}, 403)
-    if request.url.path.startswith("/api/") and request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
-        return JSONResponse({"detail": "Only the dashboard may do this"}, 403)
+    if request.url.path.startswith("/api/") and request.url.path != "/api/hello":  # the page itself holds nothing private
+        if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+            return JSONResponse({"detail": "Only the dashboard may do this"}, 403)
+        # In a header and not a cookie: a cookie would also go to every other server on this computer
+        if not hmac.compare_digest(request.headers.get("x-bobot", "").encode(), settings.key().encode()):
+            return JSONResponse({"detail": "Open the dashboard with this command in a terminal: bobot open"}, 401)
     return await call_next(request)
 
 
@@ -54,6 +48,11 @@ async def only_the_dashboard(request: Request, call_next):
 @app.exception_handler(agents.AgentsError)
 async def said_no(_, e):
     return JSONResponse({"detail": str(e)}, 400)
+
+
+@app.get("/api/hello")
+def hello(nonce: str):
+    return {"proof": settings.proof(nonce[:100])}
 
 
 def _source(name: str) -> store.KB:
@@ -176,7 +175,7 @@ def messages(chat: str, limit: int = 40):
 
 @app.get("/api/drafts")
 def drafts(status: str = "waiting"):
-    wanted = {"waiting": "('waiting','failed','unsure','sending')", "sent": "('sent')", "aside": "('discarded','skipped','replaced')"}.get(status)
+    wanted = {"waiting": "('waiting','failed','unsure','sending')", "sent": "('sent')", "aside": "('discarded','checked','skipped','replaced')"}.get(status)
     if not wanted:
         raise HTTPException(400, "status must be waiting, sent or aside")
     rows = store.state().all(f"SELECT d.*, c.title, c.kind, c.policy, c.use_local FROM drafts d JOIN chats c ON c.id=d.chat "
@@ -220,7 +219,8 @@ def send_draft(draft_id: int, body: Approved):
 
 @app.post("/api/drafts/{draft_id}/discard")
 def discard_draft(draft_id: int):
-    store.state().run("UPDATE drafts SET status='discarded', updated=? WHERE id=? AND status IN ('waiting','failed','unsure')", time.time(), draft_id)
+    # 'checked' remembers that it may have gone out, so these messages are never answered twice
+    store.state().run("UPDATE drafts SET status=CASE status WHEN 'unsure' THEN 'checked' ELSE 'discarded' END, updated=? WHERE id=? AND status IN ('waiting','failed','unsure')", time.time(), draft_id)
     return {"ok": True}
 
 

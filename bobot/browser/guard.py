@@ -6,10 +6,29 @@ Runs as a plain script, so it imports nothing from the package.
 """
 import json
 import os
+import re
 import sys
 
 PREFIX = "mcp__claude-in-chrome__"
-FREE = {"tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp"}
+FREE = {"tabs_context_mcp", "tabs_create_mcp"}
+# Tabs this run may touch: the one it created, and the empty one Chrome opens with a new group
+NEW_TAB = re.compile(r"Tab ID: (\d+)|tabId[\\\": ]+(\d+)[^{}•]{0,60}?chrome://newtab")
+
+
+def note_tabs(call: dict, plan: dict) -> None:
+    """After a tab was created: remember which tabs are this run's own."""
+    if call.get("tool_name", "") in {PREFIX + t for t in FREE}:
+        found = [a or b for a, b in NEW_TAB.findall(json.dumps(call.get("tool_response"), ensure_ascii=False))]
+        with open(plan["tabs"], "a") as f:
+            f.writelines(t + "\n" for t in found)
+
+
+def own_tab(args: dict, plan: dict) -> bool:
+    try:
+        with open(plan["tabs"]) as f:
+            return str(args.get("tabId")) in f.read().split()
+    except FileNotFoundError:
+        return False
 
 
 def decide(call: dict, plan: dict) -> str | None:
@@ -21,6 +40,10 @@ def decide(call: dict, plan: dict) -> str | None:
         return f"{name} is not available here"
     tool = name[len(PREFIX):]
     if tool in FREE:
+        return None
+    if tool in ("navigate", "javascript_tool", "tabs_close_mcp") and not own_tab(args, plan):
+        return "only a tab created in this run may be used: create one, and give its tabId"
+    if tool == "tabs_close_mcp":
         return None
     if tool == "navigate":
         return None if args.get("url", "").rstrip("/") == plan["url"].rstrip("/") else "only the Teams page may be opened"
@@ -41,7 +64,11 @@ def main() -> None:
     try:
         with open(os.environ["BOBOT_PLAN"]) as f:
             plan = json.load(f)
-        reason = decide(json.load(sys.stdin), plan)
+        call = json.load(sys.stdin)
+        if call.get("hook_event_name") == "PostToolUse":
+            note_tabs(call, plan)
+            return
+        reason = decide(call, plan)
     except Exception as e:  # a broken guard must block, not pass
         reason = f"guard error: {type(e).__name__}"
     if reason:

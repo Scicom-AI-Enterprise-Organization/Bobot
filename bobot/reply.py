@@ -44,6 +44,10 @@ def draft(chat_id: str, asked: bool = False, step=lambda text: None) -> dict | N
     rows = teams.recent(chat_id, 40)
     if not chat or not rows:
         raise ValueError("Nothing has been read from this chat yet")
+    if st.one("SELECT 1 FROM drafts WHERE chat=? AND trigger_ts=? AND status IN ('sending','unsure','checked')", chat_id, rows[-1]["ts"]):
+        if asked:
+            raise ValueError("A reply to these messages may already be in Teams. Look at the chat first")
+        return None
     if rows[-1]["me"] and not asked:
         return None  # the person already answered
     alone = is_automatic(chat) and not asked
@@ -101,7 +105,7 @@ def draft(chat_id: str, asked: bool = False, step=lambda text: None) -> dict | N
     past = store.kb("teams").all("SELECT text FROM messages WHERE chat=? AND me=1 ORDER BY ts DESC LIMIT 25", chat_id)
     past_text = engine.data(f"messages {me} wrote in this chat", "\n".join(p["text"][:300] for p in past))
     written = engine.ask(
-        f"{facts}\n\nHow {me} writes:\n{style_text()}\n\nHow {me} writes to this person: {chat['tone'] or 'as usual'}\n{past_text}\n\n{talk}\n\n{known}\n\n"
+        f"{facts}\n\nHow {me} writes:\n{style_text(alone)}\n\nHow {me} writes to this person: {chat['tone'] or 'as usual'}\n{past_text}\n\n{talk}\n\n{known}\n\n"
         f"Write the reply {me} would send now to the newest messages, in their style, language and length. Plain text only.\n"
         f"- State only facts from the chat or the lookups. When something is missing, answer the way {me} would when they need to check, and set needs_person.\n"
         f"- needs_person is true for any promise, date, approval, money, personal matter, disagreement, or decision that is {me}'s to make.\n"
@@ -129,10 +133,10 @@ def draft(chat_id: str, asked: bool = False, step=lambda text: None) -> dict | N
 
 def _save(chat, trigger, status, text, confidence, why, trace) -> dict:
     st, now = store.state(), time.time()
-    with st.lock:
+    with st.batch():
         st.run("UPDATE drafts SET status='replaced', updated=? WHERE chat=? AND status='waiting' AND trigger_ts<>?", now, chat, trigger)
         old = st.one("SELECT * FROM drafts WHERE chat=? AND trigger_ts=?", chat, trigger)
-        if old and old["status"] in ("sending", "sent", "unsure"):
+        if old and old["status"] in ("sending", "sent", "unsure", "checked"):
             return old
         st.run("INSERT INTO drafts(chat,trigger_ts,status,text,original,confidence,why,trace,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?) "
                "ON CONFLICT(chat,trigger_ts) DO UPDATE SET status=excluded.status,text=excluded.text,original=excluded.original,"
@@ -158,8 +162,11 @@ def may_send_alone(d: dict) -> tuple[bool, str]:
     """Every condition for sending without a click. The model's own opinion is only one of them."""
     trace = json.loads(d["trace"])
     problems = trace.get("problems")
-    if not is_automatic(store.state().one("SELECT policy,policy_by FROM chats WHERE id=?", d["chat"])):
+    chat = store.state().one("SELECT * FROM chats WHERE id=?", d["chat"])
+    if not is_automatic(chat):
         return False, "Automatic replies are off here"
+    if not set(trace.get("sources", [])) <= {s.partition("=")[0] for s in sources_for(chat, alone=True)}:
+        return False, "It could use files that are no longer allowed here"
     if not trace.get("alone"):
         return False, "This draft was written for you to look at"
     if d["status"] != "waiting" or not d["text"] or problems:

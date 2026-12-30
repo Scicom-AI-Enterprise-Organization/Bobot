@@ -61,14 +61,14 @@ def drive(scripts: list[str], drain: bool = False, timeout: int = 900, once: boo
 2. Get the tab context with createIfEmpty true, create a new tab, and open {cfg['teams_url']} in it.
 3. Run the scripts below in order, one javascript_tool call each, copied exactly, character for character. If script 1{'' if once else ' or 2'} fails because the page is still loading, run it again, up to 4 times.{' Run script 2 exactly once, whatever it returns.' if once else ''} If the page asks to sign in, stop and reply: signed out
 {'4. Repeat the last script until its result has "done": true.' if drain else ''}
-Finally close every tab in the group. Reply only: done
+Finally close the tab you created, and the empty tab if step 2 opened one. Reply only: done
 {steps}"""
     guard = f'"{sys.executable}" -I "{HERE / "guard.py"}"'
-    hooks = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": guard}]}]}}
+    hooks = {"hooks": {event: [{"matcher": "*", "hooks": [{"type": "command", "command": guard}]}] for event in ("PreToolUse", "PostToolUse")}}
     with _browser, store.lock("browser", wait=True), tempfile.TemporaryDirectory(dir=settings.home()) as tmp:
         plan = Path(tmp) / "plan.json"
         used = Path(tmp) / "used"
-        plan.write_text(json.dumps({"url": cfg["teams_url"], "scripts": issued, "once": scripts if once else [], "used": str(used)}))
+        plan.write_text(json.dumps({"url": cfg["teams_url"], "scripts": issued, "once": scripts if once else [], "used": str(used), "tabs": str(Path(tmp) / "tabs")}))
         cmd = [engine.binary(), "-p", "--chrome", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--tools", "ToolSearch",
                "--permission-prompts", "none", "--model", cfg["browser_model"] or cfg["model"], "--output-format", "stream-json", "--verbose",
                "--settings", json.dumps(hooks)]
@@ -98,7 +98,9 @@ def _chats_read(results) -> list[dict]:
     """The flat rows from the page, put together per chat: {id, messages} or {id, error}."""
     chats: dict[str, dict] = {}
     for row in (x for s, r in results if s == NEXT and isinstance(r, dict) for x in r.get("chunk") or [] if isinstance(x, dict)):
-        chat = chats.setdefault(row.get("chat"), {"id": row.get("chat"), "messages": []})
+        chat = chats.setdefault(row.get("chat"), {"id": row.get("chat"), "messages": [], "read": None})
+        if "read" in row:
+            chat["read"] = row["read"]
         if row.get("error"):
             chat["error"] = str(row["error"])
         elif row.get("ts"):
@@ -106,6 +108,9 @@ def _chats_read(results) -> list[dict]:
             if CUT.search(text):
                 raise TeamsError("The browser cut the messages short, so nothing was saved")
             chat["messages"].append({"ts": row["ts"], "who": row.get("who"), "text": HIDDEN.sub("[hidden by the browser]", text), "re": row.get("re")})
+    for chat in chats.values():  # a part that got lost on the way must not count as read
+        if not chat.get("error") and chat["read"] != len(chat["messages"]):
+            chat["error"] = f"{len(chat['messages'])} of {chat['read']} messages arrived"
     return list(chats.values())
 
 
@@ -135,8 +140,8 @@ def save_messages(chunk: dict, read: bool = True) -> int:
     kb, me, days, new = store.kb("teams"), my_name(), set(), 0
     chat = store.state().one("SELECT title,kind FROM chats WHERE id=?", chunk["id"]) or {"title": chunk.get("title", ""), "kind": chunk.get("kind", "")}
     for m in chunk.get("messages", []):
-        text = privacy.redact(m.get("text") or "").strip()
-        if not text or not m.get("ts") or not m.get("who"):
+        text = privacy.redact(m.get("text") or "").strip() or "[a picture, file or card]"
+        if not m.get("ts") or not m.get("who"):
             continue
         with kb.lock:
             new += kb.con.execute("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?)",
@@ -191,11 +196,11 @@ def sync(progress=lambda text: None, only: list[str] | None = None) -> dict:
     for i in range(0, len(todo), 6):  # a fresh Claude for every six chats keeps each run short
         for chunk in _chats_read(drive([f"__bobot.start({json.dumps(todo[i:i + 6])})"], drain=True)):
             if chunk.get("error"):
-                n["failed"] += 1
                 continue
             n["messages"] += save_messages(chunk)
             n["chats"] += 1
         progress(f"{n['chats']} of {len(todo)} chats, {n['messages']} messages")
+    n["failed"] = len(todo) - n["chats"]
     return n
 
 
@@ -207,12 +212,14 @@ def poll() -> dict:
     for c in unread:
         row = st.one("SELECT policy,last_ts FROM chats WHERE id=?", c["id"])
         if row and row["policy"] in ("draft", "auto"):
-            jobs.append([c["id"], 30 if row["last_ts"] else cfg["teams_history"], row["last_ts"]])
-    new = 0
+            jobs.append([c["id"], cfg["teams_history"], row["last_ts"]])
+    new, good = 0, []
     for i in range(0, len(jobs), 6):
         for chunk in _chats_read(drive([f"__bobot.start({json.dumps(jobs[i:i + 6])})"], drain=True)):
-            new += 0 if chunk.get("error") else save_messages(chunk)
-    return {"unread": len(unread), "read": len(jobs), "messages": new, "chats": [j[0] for j in jobs]}
+            if not chunk.get("error"):
+                new += save_messages(chunk)
+                good.append(chunk["id"])
+    return {"unread": len(unread), "read": len(good), "failed": len(jobs) - len(good), "messages": new, "chats": good}
 
 
 def send(chat: str, text: str, trigger: int, dry: bool = False) -> dict:

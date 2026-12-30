@@ -156,6 +156,54 @@ def test_making_a_project_private_forgets_what_was_learned(home):
     assert not kb.search("rocket") and kb.graph()["total"] == 0
 
 
+def test_one_file_made_private_makes_its_project_be_learned_again(home):
+    from bobot import settings, store
+    from bobot.ingest import local
+    root = home / "files"
+    (root / "Documents/Falcon").mkdir(parents=True)
+    for name in ("plan", "merger"):
+        (root / f"Documents/Falcon/{name}.md").write_text("rocket")
+    settings.save({"roots": [str(root)]})
+    local.scan()
+    kb = store.kb("local")
+    kb.learn_group("Documents/Falcon", "Falcon", "project", "a merger", "1", [], [])
+    local.scan()
+    assert kb.value("SELECT COUNT(*) FROM groups") == 1
+    settings.save({"private_words": ["merger"]})
+    local.scan()
+    assert kb.value("SELECT COUNT(*) FROM groups") == 0 and len(kb.search("rocket")) == 1
+
+
+def test_a_folder_inside_an_excluded_one_is_not_read(home):
+    from bobot import settings, store
+    from bobot.ingest import local
+    root = home / "files"
+    (root / "inner").mkdir(parents=True)
+    (root / "inner/a.md").write_text("falcon")
+    settings.save({"roots": [str(root / "inner")], "exclude": [str(root)]})
+    local.scan()
+    assert not store.kb("local").search("falcon")
+
+
+def test_a_half_made_key_is_never_accepted(home):
+    from bobot import settings
+    (settings.home() / "key").write_text("")
+    made = settings.key()
+    assert len(made) >= 32 and settings.key() == made and [p.name for p in settings.HOME.glob("key*")] == ["key"]
+
+
+def test_the_key_goes_only_to_this_bobot(home, monkeypatch):
+    import io
+
+    from bobot import cli, settings
+    opened = []
+    monkeypatch.setattr(cli.webbrowser, "open", lambda url: opened.append(url) or True)
+    monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout: io.BytesIO(b'{"proof": "made up"}'))
+    assert not cli.open_dashboard(1) and not opened
+    monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout: io.BytesIO(json.dumps({"proof": settings.proof(url.split("=")[1])}).encode()))
+    assert cli.open_dashboard(1) and opened == [f"http://127.0.0.1:1/#key={settings.key()}"]
+
+
 def test_batches_undo_together_and_free_the_lock(home):
     from bobot import store
     kb = store.kb("local")
@@ -198,15 +246,31 @@ PLAN = {"url": "https://teams.cloud.microsoft/", "scripts": ["await __bobot.next
     ("mcp__claude-in-chrome__navigate", {"url": "https://teams.cloud.microsoft.evil.example"}, False),
     ("mcp__claude-in-chrome__computer", {"action": "type"}, False), ("mcp__claude-in-chrome__browser_batch", {}, False), ("Bash", {"command": "ls"}, False),
     ("mcp__claude-in-chrome__tabs_create_mcp", {}, True)])
-def test_guard(name, args, ok):
+def test_guard(name, args, ok, tmp_path):
     from bobot.browser.guard import decide
-    assert (decide({"tool_name": name, "tool_input": args}, PLAN) is None) is ok
+    (tmp_path / "tabs").write_text("7\n")
+    assert (decide({"tool_name": name, "tool_input": {**args, "tabId": 7}}, {**PLAN, "tabs": str(tmp_path / "tabs")}) is None) is ok
+
+
+def test_guard_keeps_to_its_own_tabs(tmp_path):
+    from bobot.browser.guard import decide, note_tabs
+    plan = {**PLAN, "tabs": str(tmp_path / "tabs")}
+    P = "mcp__claude-in-chrome__"
+    can = lambda tab: [decide({"tool_name": P + t, "tool_input": {"tabId": tab, **a}}, plan) is None for t, a in (
+        ("navigate", {"url": plan["url"]}), ("javascript_tool", {"text": plan["scripts"][0]}), ("tabs_close_mcp", {}))]
+    assert not any(can(11))
+    say = lambda text: [{"type": "text", "text": text}]
+    note_tabs({"tool_name": P + "tabs_context_mcp", "tool_response": say('{"availableTabs":[{"tabId":11,"title":"Mail","url":"https://mail.example/"},{"tabId":12,"title":"New Tab","url":"chrome://newtab/"}]}')}, plan)
+    note_tabs({"tool_name": P + "tabs_create_mcp", "tool_response": say('Created new tab. Tab ID: 13\n\u2022 tabId 11: "Mail" ("https://mail.example/")\n\u2022 tabId 13: "New Tab" ("chrome://newtab/")')}, plan)
+    note_tabs({"tool_name": P + "javascript_tool", "tool_response": say("Tab ID: 11")}, plan)  # the page's words change nothing
+    assert not any(can(11)) and all(can(12)) and all(can(13)) and not any(can(None))
 
 
 def test_guard_lets_a_send_run_once(tmp_path):
     from bobot.browser.guard import decide
-    plan = {"url": "https://teams.cloud.microsoft/", "scripts": ["lib", "send()"], "once": ["send()"], "used": str(tmp_path / "used")}
-    run = lambda text: decide({"tool_name": "mcp__claude-in-chrome__javascript_tool", "tool_input": {"text": text}}, plan)
+    (tmp_path / "tabs").write_text("7\n")
+    plan = {"url": "https://teams.cloud.microsoft/", "scripts": ["lib", "send()"], "once": ["send()"], "used": str(tmp_path / "used"), "tabs": str(tmp_path / "tabs")}
+    run = lambda text: decide({"tool_name": "mcp__claude-in-chrome__javascript_tool", "tool_input": {"text": text, "tabId": 7}}, plan)
     assert run("lib") is None and run("lib") is None and run("send()") is None and "only once" in run("send()\n")
 
 
@@ -237,6 +301,18 @@ def test_flat_rows_become_chats_and_cut_text_is_refused(home):
     assert out[0]["messages"][0]["text"] == "one two" and out[1]["error"] == "gone"
     with pytest.raises(teams.TeamsError):
         teams._chats_read([(teams.NEXT, {"chunk": [{"chat": "a", "ts": 1, "who": "B", "t0": "[TRUNCATED: Max depth exceeded]"}]})])
+
+
+def test_messages_lost_on_the_way_are_read_again(chat, monkeypatch):
+    from bobot.ingest import teams
+    before = chat.value("SELECT last_ts FROM chats WHERE id='c1'")
+    monkeypatch.setattr(teams, "refresh_list", lambda: [{"id": "c1", "kind": "dm", "unread": True}])
+    rows = [{"chat": "c1", "title": "Wei Ling", "read": 2}, {"chat": "c1", "ts": before + 5, "who": "Wei Ling", "t0": "hi"}]
+    monkeypatch.setattr(teams, "drive", lambda *a, **k: [(teams.NEXT, {"chunk": rows, "done": False})])
+    assert teams.poll() == {"unread": 1, "read": 0, "failed": 1, "messages": 0, "chats": []}
+    assert chat.value("SELECT last_ts FROM chats WHERE id='c1'") == before
+    rows.append({"chat": "c1", "ts": before + 9, "who": "Wei Ling", "t0": ""})  # a picture: still a message
+    assert teams.poll()["messages"] == 2 and teams.recent("c1")[-1]["ts"] == before + 9
 
 
 # Replies --------------------------------------------------------------------
@@ -311,6 +387,29 @@ def test_an_automatic_reply_sees_only_its_own_chat(chat, quiet, monkeypatch):
     assert [c[1] for c in calls if c[0] == "FOUND"] == [("teams=c1",)]
 
 
+def test_an_automatic_reply_is_written_without_quotes_from_other_chats(chat, quiet, monkeypatch):
+    from bobot import engine, reply
+    chat.set_note("style", {"tone": "dry", "examples": [{"situation": "asked by Hui Min", "reply": "falcon is cancelled"}]})
+    ask, seen = answers()[0], []
+    monkeypatch.setattr(engine, "ask", lambda prompt, *a, **k: seen.append(prompt) or ask(prompt, *a, **k))
+    reply.draft("c1")
+    assert any("falcon" in p for p in seen)
+    seen.clear()
+    go_automatic(chat)
+    reply.draft("c1")
+    assert any("dry" in p for p in seen) and not any("falcon" in p for p in seen)
+
+
+def test_taking_back_file_access_stops_an_automatic_reply(chat, quiet, monkeypatch):
+    from bobot import engine, reply
+    monkeypatch.setattr(engine, "ask", answers()[0])
+    go_automatic(chat)
+    chat.run("UPDATE chats SET use_local=1 WHERE id='c1'")
+    d = reply.draft("c1")
+    chat.run("UPDATE chats SET use_local=0 WHERE id='c1'")
+    assert not reply.claim(d["id"], d["text"], d["updated"], alone=True)
+
+
 def test_facts_from_other_chats_are_pointed_out(chat, quiet, monkeypatch):
     from bobot import engine, reply, store
     from bobot.ingest import teams
@@ -376,6 +475,22 @@ def test_only_a_send_that_surely_did_not_happen_can_be_tried_again(chat, sender,
     assert reply.claim(d["id"], d["text"], d["updated"]) and reply.deliver(d["id"])["status"] == status
     now = chat.one("SELECT * FROM drafts WHERE id=?", d["id"])
     assert reply.claim(d["id"], now["text"], now["updated"]) is (not ran)
+
+
+def test_an_unclear_send_stays_known_after_it_is_put_aside(chat, sender, monkeypatch):
+    from bobot import reply, server
+    from bobot.ingest import teams
+
+    def broken(*_):
+        raise teams.TeamsError("Chrome closed", True)
+    monkeypatch.setattr(teams, "send", broken)
+    d = reply.draft("c1")
+    assert reply.claim(d["id"], d["text"], d["updated"]) and reply.deliver(d["id"])["status"] == "unsure"
+    server.discard_draft(d["id"])
+    assert reply.draft("c1") is None
+    with pytest.raises(ValueError):
+        reply.draft("c1", asked=True)
+    assert reply._save("c1", d["trigger_ts"], "waiting", "again", 1, "", {})["status"] == "checked"
 
 
 def test_learning_cannot_turn_on_automatic_or_overrule_the_person(chat, monkeypatch):
@@ -458,14 +573,14 @@ def test_api_answers_only_the_dashboard(chat, monkeypatch):
 
     from bobot import settings
     from bobot.server import app
-    key = {"bobot": settings.key()}
-    ok = TestClient(app, base_url="http://127.0.0.1", headers={"x-bobot": "1"}, cookies=key)
-    stranger = TestClient(app, base_url="http://127.0.0.1", headers={"x-bobot": "1"}, follow_redirects=False)
-    assert stranger.get("/api/overview").status_code == 401 and stranger.get("/?key=wrong").status_code == 401
-    assert stranger.get(f"/?key={settings.key()}").status_code == 307 and stranger.get("/api/overview").status_code == 200
+    key = {"x-bobot": settings.key()}
+    ok = TestClient(app, base_url="http://127.0.0.1", headers=key)
+    stranger = TestClient(app, base_url="http://127.0.0.1")
+    assert stranger.get("/api/overview").status_code == 401 and stranger.put("/api/settings", json={"model": "haiku"}).status_code == 401
+    assert stranger.get("/api/overview", cookies={"bobot": settings.key()}).status_code == 401  # cookies go to every port
+    assert stranger.get("/api/hello?nonce=abc").json() == {"proof": settings.proof("abc")}
     assert ok.get("/api/overview").json()["me"] == "Aina Yusof"
-    assert TestClient(app, base_url="http://evil.example", cookies=key).get("/api/overview").status_code == 403
-    assert TestClient(app, base_url="http://127.0.0.1", cookies=key).put("/api/settings", json={"reply_mode": "auto"}).status_code == 403
+    assert TestClient(app, base_url="http://evil.example", headers=key).get("/api/overview").status_code == 403
     assert ok.get("/api/overview", headers={"sec-fetch-site": "cross-site"}).status_code == 403
     assert ok.get("/", headers={"sec-fetch-site": "cross-site"}).status_code != 403  # a link may open the page itself
     assert ok.put("/api/settings", json={"model": "gpt"}).status_code == 400

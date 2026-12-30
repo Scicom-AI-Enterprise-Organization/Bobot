@@ -76,11 +76,16 @@ def group_of(path: str, root: str) -> str:
 
 def scan(progress=lambda text: None) -> dict:
     cfg, kb = settings.load(), store.kb("local")
-    known = {r["uri"]: (r["id"], r["stamp"]) for r in kb.all("SELECT id,uri,stamp FROM items")}
+    known = {r["uri"]: (r["id"], r["stamp"], r["grp"]) for r in kb.all("SELECT id,uri,stamp,grp FROM items")}
     exclude = {str(Path(p).expanduser()) for p in cfg["exclude"]} | {str(settings.HOME), str(Path.home() / "go/pkg")}
     home = str(Path.home())
     seen, folders, n = set(), {}, {"new": 0, "changed": 0, "gone": 0, "private": 0, "unreadable": 0, "files": 0}
     blocked: list[str] = []
+    hidden: set[str] = set()  # known files that are private now
+
+    def excluded(path: str) -> bool:
+        return any(path == e or path.startswith(e + os.sep) for e in exclude)
+
     pending: list[tuple] = []
 
     def flush():
@@ -90,7 +95,7 @@ def scan(progress=lambda text: None) -> dict:
         pending.clear()
 
     for root in (str(Path(r).expanduser()) for r in cfg["roots"]):
-        if root in exclude:
+        if excluded(root):
             continue
         if not os.path.isdir(root):
             blocked.append(root)
@@ -125,6 +130,7 @@ def scan(progress=lambda text: None) -> dict:
                 if folder_private or privacy.is_secret_file(name) or privacy.is_private(name, cfg["private_words"]):
                     row["private"] += 1
                     n["private"] += 1
+                    hidden.add(path)
                     continue
                 if taken[kind] >= PER_FOLDER[kind] or st.st_size > LARGEST[kind]:
                     continue
@@ -151,11 +157,14 @@ def scan(progress=lambda text: None) -> dict:
     # Forget files that are gone, but not those in a folder that could not be opened this time
     lost = tuple(b for b in blocked if b)
     with kb.batch():
-        for path, (item, _) in known.items():
+        relearn = set()
+        for path, (item, _, grp) in known.items():
+            if path in hidden or excluded(path):
+                relearn.add(grp)  # what was learned from the project may hold what is private now
             if path not in seen and not (lost and path.startswith(lost)):
                 kb.drop(item)
                 n["gone"] += 1
-    kb.forget_groups()
+        kb.forget_groups(relearn)
     _save_folders(kb, folders)
     n["folders"], n["blocked"] = len(folders), len(lost)
     return n

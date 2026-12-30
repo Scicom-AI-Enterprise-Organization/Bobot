@@ -138,7 +138,7 @@ def learn_style(progress=lambda t: None, force: bool = False) -> dict | None:
     style = engine.ask(
         "Lines starting with ME were written by the person. Describe exactly how they write, so someone else could write a reply nobody would tell "
         "apart: languages and how they mix them, usual length, capitals, punctuation, typos they leave in, emoji, laughter, how they say yes, no and "
-        "'I don't know', how they differ between people. In `examples` give 8 real exchanges (copy the reply word for word, describe the situation "
+        "'I don't know'. Everything except `examples` is also used for replies to other people, so name no person, project or customer there. In `examples` give 8 real exchanges (copy the reply word for word, describe the situation "
         "in a few words).\n\n" + "\n\n".join(parts),
         STYLE, "You study one person's writing for their own assistant.")
     style.update(from_messages=mine, learned=time.time())
@@ -146,8 +146,9 @@ def learn_style(progress=lambda t: None, force: bool = False) -> dict | None:
     return style
 
 
-def style_text() -> str:
+def style_text(alone: bool = False) -> str:
+    """`alone`: for a reply nobody looks at first. It leaves out the examples, which quote other chats."""
     s = store.state().note("style")
     if not s:
         return "Not learned yet. Write short, plain and friendly."
-    return json.dumps({k: v for k, v in s.items() if k not in ("from_messages", "learned", "edited")}, ensure_ascii=False, indent=1)
+    return json.dumps({k: v for k, v in s.items() if k not in ("from_messages", "learned", "edited", *(["examples"] if alone else []))}, ensure_ascii=False, indent=1)

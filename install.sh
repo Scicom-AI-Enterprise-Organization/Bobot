@@ -17,7 +17,9 @@ while [ $# -gt 0 ]; do
 done
 need() { command -v "$1" >/dev/null || { echo "Missing: $1. $2" >&2; exit 1; }; }
 need uv "Install it from https://docs.astral.sh/uv/"
-need node "Install Node 22 or later"
+need node "Install Node 22.12 or later"
+node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 12) ? 0 : 1)' \
+  || { echo "Node $(node --version) is too old. Install Node 22.12 or later" >&2; exit 1; }
 need npm "It comes with Node"
 need claude "Install Claude Code from https://claude.com/claude-code and sign in"
 
@@ -51,7 +53,8 @@ fi
 
 mkdir -p "$HOME/.local/bin"
 LINK="$HOME/.local/bin/bobot"
-if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then echo "$LINK exists and is not Bobot's. Move it away and run this again." >&2; exit 1; fi
+case "$(readlink "$LINK" || true)" in */.venv/bin/bobot) OURS=1 ;; *) OURS=0 ;; esac
+if { [ -e "$LINK" ] || [ -L "$LINK" ]; } && [ "$OURS" = 0 ]; then echo "$LINK exists and is not Bobot's. Move it away and run this again." >&2; exit 1; fi
 ln -sfn "$PWD/.venv/bin/bobot" "$LINK"
-[ "$SERVICE" = 1 ] && .venv/bin/bobot service on
+if [ "$SERVICE" = 1 ]; then .venv/bin/bobot service on; fi
 echo "Ready. Start it with: bobot"

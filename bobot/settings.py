@@ -1,5 +1,6 @@
 """Settings, kept in ~/.bobot/settings.json. Everything Bobot stores lives in that folder."""
 import contextlib
+import hmac
 import json
 import os
 import re
@@ -62,10 +63,23 @@ def home() -> Path:
 def key() -> str:
     """The dashboard's key, made once. Only this person can read the file."""
     path = home() / "key"
-    if not path.exists():
-        with contextlib.suppress(FileExistsError), open(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
+    for _ in range(3):
+        with contextlib.suppress(FileNotFoundError):
+            if len(found := path.read_text().strip()) >= 32:
+                return found
+            path.unlink(missing_ok=True)  # empty or damaged: never accept it
+        tmp = path.with_name(f"key.{secrets.token_hex(4)}")
+        with open(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
             f.write(secrets.token_urlsafe(32))
-    return path.read_text().strip()
+        with contextlib.suppress(FileExistsError):  # another process was first: use its key
+            os.link(tmp, path)  # appears whole or not at all
+        tmp.unlink()
+    raise RuntimeError(f"Could not make {path}")
+
+
+def proof(nonce: str) -> str:
+    """Shows that a server on the port is this Bobot, without giving the key away."""
+    return hmac.new(key().encode(), nonce.encode(), "sha256").hexdigest()
 
 
 def load() -> dict:
