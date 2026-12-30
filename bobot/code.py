@@ -103,32 +103,42 @@ def _pulls(repo: str, name: str) -> list[dict] | None:
     return _once(("pulls", repo, name), look)
 
 
+def _asked(way: dict) -> tuple[str, str]:
+    """One way of asking production: (the commit it runs, or why there is none)."""
+    try:
+        r = subprocess.run(way["command"], capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "", "It did not answer in time" if isinstance(e, subprocess.TimeoutExpired) else str(e)[:200]
+    m = re.search(way["find"], r.stdout or "")
+    if r.returncode or not m or not re.fullmatch(r"[0-9a-f]{7,40}", m[1]):
+        said = (r.stderr or "").strip().splitlines()
+        return "", privacy.redact(said[-1])[:200] if said else "The answer had no version in it"
+    return m[1], ""
+
+
 def live(repo: str) -> dict | None:
     """The commit production runs, asked of production itself. `live_checks` is kept on this computer:
-    {owner/name: {"command": [...], "find": "pattern with one group", "deploy": {"folder": ..., "file": ...}}}."""
+    {owner/name: {"command": [...], "find": "pattern with one group", "else": [more of the same, tried when it gives nothing], "deploy": {"folder": ..., "file": ...}}}."""
     check = (store.state().note("live_checks") or {}).get(repo)
     if not check:
         return None
 
     def look():
-        out = {"commit": "", "url": "", "checked": time.time(), "by": None, "why": ""}
-        try:
-            r = subprocess.run(check["command"], capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            return {**out, "why": "It did not answer in time" if isinstance(e, subprocess.TimeoutExpired) else str(e)[:200]}
-        m = re.search(check["find"], r.stdout or "")
-        if r.returncode or not m or not re.fullmatch(r"[0-9a-f]{7,40}", m[1]):
-            said = (r.stderr or "").strip().splitlines()
-            return {**out, "why": privacy.redact(said[-1])[:200] if said else "The answer had no version in it"}
-        out |= {"commit": m[1], "url": f"https://github.com/{repo}/commit/{m[1]}"}
-        d = check.get("deploy")
-        log = d and _git(d["folder"], "log", "-1", "--format=%h %H %ct", f"-S{m[1]}", "origin/HEAD", "--", d["file"])
+        out = {"command": " ".join(check["command"]), "commit": "", "url": "", "checked": time.time(), "by": None, "why": ""}
+        for way in [check, *check.get("else", [])]:
+            commit, why = _asked(way)
+            out["why"] = out["why"] or why
+            if commit:
+                out |= {"command": " ".join(way["command"]), "commit": commit, "url": f"https://github.com/{repo}/commit/{commit}", "why": ""}
+                break
+        d = out["commit"] and check.get("deploy")
+        log = d and _git(d["folder"], "log", "-1", "--format=%h %H %ct", f"-S{out['commit'][:7]}", "origin/HEAD", "--", d["file"])
         if log:
             short, full, at = log.split()
             home = _repo(d["folder"])
             out["by"] = {"repo": home, "commit": short, "url": f"https://github.com/{home}/commit/{full}", "at": int(at)}
         return out
-    return {"command": " ".join(check["command"]), **_once(("live", repo), look, lambda v: bool(v and v["commit"]))}
+    return _once(("live", repo), look, lambda v: bool(v and v["commit"]))
 
 
 def _one(b: dict) -> dict | None:

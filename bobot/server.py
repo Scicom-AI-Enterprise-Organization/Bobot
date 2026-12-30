@@ -173,6 +173,27 @@ def issue_code(key: str):
     return facts.get(key)
 
 
+class Move(BaseModel):
+    to: str
+    via: str = ""
+    always: bool = False
+
+
+@app.get("/api/jira/issue/{key}/moves")
+def issue_moves(key: str):
+    return pilot.reach(key)
+
+
+@app.post("/api/jira/issue/{key}/move")
+def issue_move(key: str, body: Move):
+    """The person moves an issue to another status. With `always`, issues go there by themselves once their fix is live."""
+    to = pilot.go(key, [s for s in (body.via, body.to) if s])
+    facts.note(key, "moved", f"You moved it in Jira to {to}")
+    if body.always:
+        settings.save({"jira_move_live": to})
+    return {"to": to}
+
+
 @app.get("/api/home")
 def home():
     return needs.home()

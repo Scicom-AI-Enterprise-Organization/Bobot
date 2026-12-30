@@ -1,9 +1,9 @@
 import {
-  Badge, Button, Card, CardContent, CardHeader, CardTitle, ChartCard, ChartLegend, EmptyState, PageHeader, SegmentedControl,
+  Badge, Button, Card, CardContent, CardHeader, CardTitle, ChartCard, ChartLegend, Checkbox, EmptyState, PageHeader, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@aies-application/scicom-design-system/components";
 import { ArrowLeft, Check, ExternalLink, Hand, Minus } from "lucide-react";
 import { useState } from "react";
-import { ago, useApi, type Work } from "../api";
+import { act, ago, api, useApi, type Work } from "../api";
 import type { PageProps } from "../App";
 import { HandoverSheet, State } from "./AgentsPage";
 import { type Answer, AnswerCard, Correct, WAITS } from "./JiraReplies";
@@ -14,7 +14,7 @@ import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
 
 type Event = { ts: number; kind: string; who: string; text: string; task: number | null; link?: string };
 type Full = { key: string; title: string; status: string; type: string; priority: string; assignee: string; project: string; url: string; mine: boolean; closed: boolean; updated: number; raised: number | null; about: string;
-  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string; there: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean; check: (Verdict & { ts: number }) | null; read: { at: number | null; why: string | null } };
+  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string; there: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean; move_live: string; check: (Verdict & { ts: number }) | null; read: { at: number | null; why: string | null } };
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DAY = 86400;
 
@@ -31,7 +31,7 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
       {back}
       <PageHeader title={i.title.slice(i.key.length + 1)} description={[i.key, i.type, i.priority && `${i.priority} priority`, i.project, `assigned to ${i.assignee || "nobody"}`].filter(Boolean).join(" · ")}
         actions={<><Button variant="outline" asChild><a href={i.url} target="_blank" rel="noreferrer">Open in Jira<ExternalLink /></a></Button><Button variant="outline" onClick={() => setGive(true)}>Hand over</Button></>} />
-      <Steps i={i} />
+      <Steps i={i} changed={changed} />
       <Code id={i.key} />
       {i.answer?.status === "posted" && i.answer.posted.includes("focusedCommentId") && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1 break-words"><span className="font-medium">Your reply in Jira:</span> {i.answer.text}</span><Correct id={i.key} changed={changed} /></div>}
       {i.agent?.task ? (
@@ -85,7 +85,35 @@ function steps(i: Full): Step[] {
 const DOT = { done: "border-good-fill bg-good-fill text-white", now: "border-primary bg-primary text-white", you: "border-warn-fill bg-warn-fill text-white", later: "border-border bg-card", skip: "border-border bg-muted text-muted-foreground" };
 const SAID = { done: "done", now: "now", you: "needs you", later: "not yet", skip: "skipped" };
 
-function Steps({ i }: { i: Full }) {
+/** Move the issue to another status in Jira: the ones Jira offers from where it is. */
+function Move({ id, status, auto, changed }: { id: string; status: string; auto: string; changed: () => void }) {
+  const { data, reload } = useApi<{ id: string; name: string; to: string; kind: string; via: string }[]>(`/jira/issue/${id}/moves`);
+  const { data: code } = useApi<Branch[]>(`/jira/issue/${id}/code`);
+  const [pick, setPick] = useState("");
+  const [always, setAlways] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const offered = (data ?? []).filter((t, n, all) => t.to !== status && all.findIndex((x) => x.to === t.to) === n);
+  const chosen = offered.find((t) => t.to === pick), live = !!code?.some((b) => b.live?.has);
+  if (!offered.length) return null;
+  const move = async () => {
+    setBusy(true);
+    if (chosen && await act(api(`/jira/issue/${id}/move`, "POST", { to: chosen.to, via: chosen.via, always }))) { setPick(""); setAlways(false); changed(); void reload(); }
+    setBusy(false);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+      <Select value={pick} onValueChange={setPick}>
+        <SelectTrigger className="w-64" aria-label="Move it in Jira to"><SelectValue placeholder="Move it in Jira to…" /></SelectTrigger>
+        <SelectContent>{offered.map((t) => <SelectItem key={t.to} value={t.to}>{t.to}{t.via && `, through ${t.via}`}</SelectItem>)}</SelectContent>
+      </Select>
+      {chosen && <Button size="sm" disabled={busy} onClick={move}>{busy ? "Moving…" : `Move to ${chosen.to}`}</Button>}
+      {chosen && live && chosen.to !== auto && <label className="flex items-center gap-2"><Checkbox checked={always} onCheckedChange={(c) => setAlways(c === true)} />From now on, do this by itself once a fix is live and your reply is posted</label>}
+      {!chosen && auto && <span className="text-muted-foreground">Goes to {auto} by itself once the fix is live and your reply is posted.</span>}
+    </div>
+  );
+}
+
+function Steps({ i, changed }: { i: Full; changed: () => void }) {
   const all = steps(i);
   return (
     <Card>
@@ -103,6 +131,7 @@ function Steps({ i }: { i: Full }) {
           ))}
         </ol>
         {i.answer?.stands && <p className="border-l-2 border-primary pl-4 text-sm">{i.answer.stands}</p>}
+        {i.connected && !i.closed && <Move id={i.key} status={i.status} auto={i.move_live} changed={changed} />}
         {i.check && i.agent && <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
           <Badge variant={i.check.complete ? "good" : "warn"} dot>{i.check.complete ? "Checked by Bobot" : "Not complete"}</Badge>
           <span className="min-w-0 flex-1">{i.check.complete ? `Bobot read the result of ${i.agent.session} against your rules ${ago(i.check.ts)}: it is complete.` : `${i.check.missing} ${i.check.rounds ? `Bobot sent it back to ${i.agent.session}${i.check.rounds > 1 ? " twice" : ""}.` : ""}`}
@@ -134,7 +163,7 @@ function Chart({ i }: { i: Full }) {
 
 const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent is stuck", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira",
   pull: "Pull request opened", merged: "Pull request merged", ready: "Pull request is ready for review", passed: "Checks passed", failed: "Checks failed", conflict: "Pull request conflicts", live: "Went live in production",
-  "sent-back": "Bobot sent it back to the agent", nudged: "Bobot reminded the agent", checked: "Bobot checked the result" };
+  moved: "Status changed in Jira", "sent-back": "Bobot sent it back to the agent", nudged: "Bobot reminded the agent", checked: "Bobot checked the result" };
 const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-bad-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill",
   pull: "bg-primary", ready: "bg-primary", merged: "bg-good-fill", passed: "bg-good-fill", live: "bg-good-fill", checked: "bg-good-fill", failed: "bg-bad-fill", conflict: "bg-bad-fill", "sent-back": "bg-warn-fill", nudged: "bg-warn-fill" };
 

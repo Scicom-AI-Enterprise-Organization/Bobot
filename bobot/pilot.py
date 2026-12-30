@@ -4,10 +4,12 @@ It keeps looking at the code of every issue, tells an agent when its pull reques
 half-way, and checks a finished result against the person's rules before a reply is written from it.
 It never merges, deploys or posts: those stay with the person and their rules.
 """
+import json
 import threading
 import time
 
 from . import agents, answers, engine, facts, rules, settings, store, tickets
+from .ingest import jira
 from .learn import TEXT, obj
 
 MOST = 4          # messages Bobot sends one agent about one card by itself. After that it is the person's turn
@@ -36,6 +38,7 @@ def look():
     facts.refresh(_todo())
     if on():
         react()
+    moves()
 
 
 def soon(key: str):
@@ -84,6 +87,79 @@ def react():
         quiet = time.time() - max(st.value("SELECT MAX(ts) FROM news WHERE task=?", task) or 0, p["given"])
         if p["status"] in tickets.OPEN and alive[p["session"]]["status"] == "idle" and quiet > QUIET and not _marked(f"nudge:{task}", 3600):
             tell(task, key, "nudged", f"Card #{task} is still open and you are idle. Go on with it. If it is finished, close the card with the result. If you need the user, set it to blocked and say what you need.", f"nudge:{task}")
+
+
+def _hop(key: str, target: str, most: int) -> str:
+    """Move an issue towards `target`, through a status in between when Jira does not offer it at once. Returns where it got to, or nothing.
+    When more than one status leads on, none is guessed."""
+    at, been = "", set()
+    for _ in range(most):
+        offered = jira.moves(key)
+        step = next((t for t in offered if t["to"] == target), None)
+        if not step:
+            on_ = {t["to"]: t for t in offered if t["kind"] == "indeterminate" and t["to"] not in been}
+            if len(on_) != 1:
+                break
+            step = next(iter(on_.values()))
+        jira.move(key, step["id"])
+        at = step["to"]
+        been.add(at)
+        if at == target or not target:
+            break
+    return at
+
+
+def reach(key: str) -> list[dict]:
+    """Where the person can move an issue: what Jira offers from where it is, and what it offers one status further on.
+    Jira only tells the second for an issue that is there already, so it is asked for another issue of the same project."""
+    direct = jira.moves(key)
+    out, seen = [{**t, "via": ""} for t in direct], {t["to"] for t in direct}
+    others = [m for r in store.kb("jira").all("SELECT meta FROM items WHERE uri LIKE ?", f"jira:{key.split('-')[0]}-%") if not (m := json.loads(r["meta"])).get("closed") and m["key"] != key]
+    for t in direct:
+        there = next((m["key"] for m in others if m["status"] == t["to"]), None) if t["kind"] == "indeterminate" else None
+        for u in jira.moves(there) if there else []:
+            if u["to"] not in seen and u["kind"] != "new":
+                seen.add(u["to"])
+                out.append({**u, "id": "", "via": t["to"]})
+    return out
+
+
+def go(key: str, path: list[str]) -> str:
+    """Take an issue through these statuses, one after the other. Returns where it got to."""
+    at = ""
+    for status in path:
+        step = next((t for t in jira.moves(key) if t["to"] == status), None)
+        if not step:
+            raise jira.JiraError(f"Jira does not offer {status} from here" + (f". The issue is now at {at}" if at else ""))
+        jira.move(key, step["id"])
+        at = status
+    return at
+
+
+def moves():
+    """Keep an issue's status in Jira in step with the work, when the person asked for that in Settings.
+    Each issue is moved to a status once: when a person moves it back, that stands."""
+    cfg = settings.load()
+    live_to, started = cfg["jira_move_live"].strip(), cfg["jira_move_started"]
+    if not cfg["autopilot"] or not (live_to or started) or not jira.connected():
+        return
+    progress = tickets.progress()
+    for i in answers.issues():
+        key, p, a = i["key"], progress.get(i["key"]) or {}, i["answer"] or {}
+        told = live_to and a.get("status") == "posted" and ":live" in (a.get("proof") or "")  # people there know why it moves
+        if told and i["state"] != live_to and any((b["live"] or {}).get("has") for b in facts.get(key)):
+            mark, target, most = f"moved:{key}:{live_to}", live_to, 3
+        elif started and i["category"] == "new" and p.get("task") and p.get("status") in ("doing", "done", "blocked"):
+            mark, target, most = f"moved:{key}:started", "", 1
+        else:
+            continue
+        if _marked(mark):
+            continue
+        try:
+            now = _hop(key, target, most)
+            facts.note(key, "moved", f"Bobot moved it in Jira from {i['state']} to {now}" if now else f"Bobot could not move it in Jira from {i['state']}: Jira offers no single way on", mark_=mark)
+        except jira.JiraError as e:
+            facts.note(key, "moved", f"Bobot could not move it in Jira: {e}", mark_=mark)
 
 
 def _results() -> dict[int, dict]:

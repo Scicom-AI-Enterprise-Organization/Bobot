@@ -64,15 +64,42 @@ def _get(path: str, _body: dict | None = None, _method: str | None = None, **que
         "Accept": "application/json", "Authorization": "Basic " + base64.b64encode(f"{cfg['jira_email']}:{token}".encode()).decode()}, method=_method)
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return json.load(r)
+            raw = r.read()
+            return json.loads(raw) if raw.strip() else {}  # a change that worked can come back empty
     except urllib.error.HTTPError as e:
         if _body and e.code >= 500:
             raise JiraUnsure(f"Jira answered {e.code}: look at the issue before you post again") from None
-        raise JiraError("Jira refused the email or token. Connect again on the Jira page, under Replies" if e.code == 401 else "Jira does not allow this for your account" if e.code == 403 else f"Jira answered {e.code}") from None
+        raise JiraError("Jira refused the email or token. Connect again on the Jira page, under Replies" if e.code == 401 else "Jira does not allow this for your account" if e.code == 403 else f"Jira answered {e.code}{_why(e)}") from None
     except urllib.error.URLError as e:
         raise JiraError(f"Could not reach Jira: {e}") from None
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise (JiraUnsure if _body else JiraError)(f"Jira did not finish its answer: {e}") from None
+
+
+def _why(e) -> str:
+    """What Jira says is wrong with a request it refused, such as a field it wants."""
+    try:
+        said = json.loads(e.read())
+        words = [*(said.get("errorMessages") or []), *(said.get("errors") or {}).values()]
+        return ": " + privacy.redact(str(words[0]))[:200] if words else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def moves(key: str) -> list[dict]:
+    """Where an issue can go from where it is, as Jira offers it to this person. `kind` is new, indeterminate or done."""
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]+-\d+", key):
+        raise JiraError("That is not an issue key")
+    return [{"id": str(t["id"]), "name": t["name"], "to": t["to"]["name"], "kind": (t["to"].get("statusCategory") or {}).get("key", "")}
+            for t in _get(f"/rest/api/3/issue/{key}/transitions").get("transitions") or []]
+
+
+def move(key: str, move_id: str):
+    """Take one of the moves Jira offers, then read the issue again."""
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]+-\d+", key):
+        raise JiraError("That is not an issue key")
+    _get(f"/rest/api/3/issue/{key}/transitions", {"transition": {"id": str(move_id)}})
+    read_one(key)
 
 
 LINK = re.compile(r"(https?://[^\s<>\"]*[^\s<>\".,;:!?)\]])")
@@ -187,7 +214,7 @@ def said(comments: list[dict], me: str = "") -> list[dict]:
     return [{"id": str(c.get("id", "")), "who": (c.get("author") or {}).get("displayName", ""), "me": bool(me) and (c.get("author") or {}).get("accountId") == me, "at": c.get("created") or "", "text": privacy.redact(plain(c.get("body")).strip())[:3000]} for c in comments[-60:]]
 
 
-READ = "jira_read_4"  # a new number reads everything once more: 2 added the dates, 3 the comments with theirs, 4 which ones are the person's
+READ = "jira_read_5"  # a new number reads everything once more: 2 added the dates, 3 the comments with theirs, 4 which ones are the person's, 5 the kind of status
 
 
 def dates(f: dict) -> dict:
@@ -214,7 +241,7 @@ def save(issue: dict, site: str, me: str = ""):
         when = time.time()
     meta = {"key": issue["key"], "status": name("status"), "type": name("issuetype"), "priority": name("priority"),
             "assignee": name("assignee", "displayName"), "project": name("project"), "url": f"https://{site}/browse/{issue['key']}",
-            "mine": bool(me) and name("assignee", "accountId") == me, "closed": ((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done",
+            "mine": bool(me) and name("assignee", "accountId") == me, "category": ((f.get("status") or {}).get("statusCategory") or {}).get("key", ""), "closed": ((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done",
             "waiting": waiting_for(comments, me) if me else None, "comments": said(comments, me), **dates(f)}
     store.kb("jira").put(f"jira:{issue['key']}", "issue", privacy.redact(f"{issue['key']} {f.get('summary', '')}"), privacy.redact(body),
                          name("project", "key") or issue["key"].split("-")[0], when, len(body), updated, meta)

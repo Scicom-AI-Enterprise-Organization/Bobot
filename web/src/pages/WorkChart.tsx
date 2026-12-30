@@ -66,8 +66,8 @@ export function Lanes({ rows, first, now }: { rows: Line[]; first: number; now: 
 }
 
 /** Who works for Bobot, on what, since when and for how long. */
-export function WorkChart({ work, runs }: { work: Work[]; runs: Run[] }) {
-  const [range, setRange] = useState("today");
+/** `part` is the numbers or the chart: the page puts them in different places, and both follow the same time range. */
+export function WorkChart({ work, runs, part, range, setRange }: { work: Work[]; runs: Run[]; part: "numbers" | "chart"; range: string; setRange: (r: string) => void }) {
   const now = Date.now() / 1000, midnight = new Date().setHours(0, 0, 0, 0) / 1000;
   const since = range === "today" ? midnight : range === "week" ? midnight - 6 * DAY : 0;
   const shown = work.filter((w) => (w.ended ?? now) >= since);
@@ -87,8 +87,7 @@ export function WorkChart({ work, runs }: { work: Work[]; runs: Run[] }) {
   const looks = ["wait", "doing", "done", "blocked"].filter((k) => rows.some((l) => l.bars.some((b) => b.look === k)));
   const minutes = (s: number) => Math.round(s / 6) / 10;
 
-  return (
-    <>
+  if (part === "numbers") return (
       <StatStrip>
         <StatCell label="Working for Bobot now" value={doing.length} hint={doing.map((w) => w.session).join(", ") || "nobody"} />
         <StatCell label="Needs you" value={work.filter((w) => w.status === "blocked").length} tone="bad" hint="an agent is stuck" />
@@ -97,6 +96,8 @@ export function WorkChart({ work, runs }: { work: Work[]; runs: Run[] }) {
         <StatCell label="Agents' time" value={total ? spent(total) : "None"} hint="start to finish, added up" />
         <StatCell label="Bobot's own time" value={ownTime ? spent(ownTime) : "None"} hint={`${own.length} runs, $${own.reduce((a, r) => a + r.cost, 0).toFixed(2)}`} />
       </StatStrip>
+  );
+  return (
       <ChartCard title="Who works for Bobot, and for how long" description={lines.length > ROWS ? `The newest ${ROWS - 1} pieces of work. The table has all.` : "One line for each piece of work"}
         legend={
           <div className="flex flex-wrap items-center gap-4">
@@ -111,6 +112,5 @@ export function WorkChart({ work, runs }: { work: Work[]; runs: Run[] }) {
           ...shown.map((w) => [w.title, w.session, LOOK[w.status === "todo" ? "wait" : w.status]?.name ?? "Not known", minutes((w.started ?? w.ended ?? now) - w.given), minutes(worked(w, now) ?? 0)]),
           ...own.map((r) => [jobName(r.job), "Bobot itself", LOOK[ownLook(r)].name, 0, minutes((r.ended ?? now) - r.started)]),
         ] }} />
-    </>
   );
 }

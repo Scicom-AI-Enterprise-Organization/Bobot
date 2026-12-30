@@ -26,6 +26,9 @@ export function SettingsPage({ refresh }: PageProps) {
     <Input key={String(v[key])} type="number" className="w-24" min={data.limits[key][0]} max={data.limits[key][1]} step={step} defaultValue={String(v[key])}
       onBlur={(e) => { const x = Number(e.target.value); if (x !== v[key]) void save({ [key]: x }); }} />
   );
+  const text = (key: string, hint: string) => (
+    <Input key={String(v[key])} className="w-60" placeholder={hint} defaultValue={String(v[key])} onBlur={(e) => { const x = e.target.value.trim(); if (x !== v[key]) void save({ [key]: x }); }} />
+  );
   const flag = (key: string) => <Switch checked={!!v[key]} onCheckedChange={(x) => save({ [key]: x })} />;
   const lines = (key: string) => (
     <Textarea key={String(v[key])} className="w-90" rows={3} defaultValue={(v[key] as string[]).join("\n")}
@@ -80,6 +83,8 @@ export function SettingsPage({ refresh }: PageProps) {
         <CardHeader><CardTitle>Connections</CardTitle></CardHeader>
         <CardContent className="flex flex-col divide-y divide-border">
           <SettingRow title="Jira" description={v.jira_site ? `${v.jira_email} on ${v.jira_site}` : "Connect it on the Jira page, under Replies to post."} control={flag("jira_enabled")} />
+          <SettingRow title="Move an issue in Jira when an agent starts" description="An issue that is still to do goes to its in-progress status once an agent works on it." control={flag("jira_move_started")} />
+          <SettingRow title="Move an issue in Jira when its fix is live" description="The status it goes to once the fix is live and your reply about it is posted, such as Ready to Review (QA). Empty: never. Each issue is moved once, so when someone moves it back, that stands." control={text("jira_move_live", "Never")} />
           <SettingRow title="agent-agent" description="Shows the coding agents on this computer and lets you hand work to them." control={flag("agents_enabled")} />
         </CardContent>
       </Card>

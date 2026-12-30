@@ -1435,3 +1435,69 @@ def test_what_waits_for_the_person_is_one_list(desk, monkeypatch):
     monkeypatch.setattr(needs.jira, "connected", lambda: False)
     monkeypatch.setattr(needs, "_kept", (0, [], []))
     assert needs.listed()[0] | {} == {"kind": "health", "tone": "bad", "title": "Jira is not connected, so new issues and comments do not come in", "text": "", "action": "Connect Jira", "href": "#/jira/connect", "link": ""}
+
+
+def test_an_issue_can_be_moved_in_jira(desk, monkeypatch):
+    from bobot import answers, facts, pilot, settings, store
+    from bobot.ingest import jira
+    sent = []
+    offers = {"To Do": [("2", "Start Development", "In Development", "indeterminate"), ("41", "Done", "Done", "done"), ("13", "On Hold", "On Hold", "new")],
+              "In Development": [("3", "Submit for QA", "Ready to Review (QA)", "indeterminate"), ("16", "Move to Monitoring", "Monitoring", "indeterminate"), ("41", "Done", "Done", "done")]}
+    where = {"OPS-7": "To Do", "OPS-2": "To Do"}
+
+    def get(path, body=None, method=None, **q):
+        key = path.split("/")[5]
+        if body:
+            sent.append((key, body["transition"]["id"]))
+            where[key] = next(t[2] for t in offers[where[key]] if t[0] == body["transition"]["id"])
+            return {}
+        return {"transitions": [{"id": i, "name": n, "to": {"name": to, "statusCategory": {"key": kind}}} for i, n, to, kind in offers.get(where[key], [])]}
+    monkeypatch.setattr(jira, "_get", get)
+    monkeypatch.setattr(jira, "connected", lambda: True)
+    monkeypatch.setattr(jira, "read_one", lambda key: store.kb("jira").run("UPDATE items SET meta=json_set(meta,'$.status',?,'$.category','indeterminate') WHERE uri=?", where[key], f"jira:{key}"))
+    assert [t["to"] for t in jira.moves("OPS-7")] == ["In Development", "Done", "On Hold"]
+    with pytest.raises(jira.JiraError):
+        jira.moves("../myself")
+    where["OPS-2"] = "In Development"
+    store.kb("jira").run("UPDATE items SET meta=json_set(meta,'$.status','In Development') WHERE uri='jira:OPS-2'")
+    assert [(m["to"], m["via"]) for m in pilot.reach("OPS-7")] == [("In Development", ""), ("Done", ""), ("On Hold", ""), ("Ready to Review (QA)", "In Development"), ("Monitoring", "In Development")]
+    with pytest.raises(jira.JiraError, match="does not offer Monitoring"):
+        pilot.go("OPS-7", ["Monitoring"])
+    assert pilot.go("OPS-7", ["In Development", "Monitoring"]) == "Monitoring" and sent == [("OPS-7", "2"), ("OPS-7", "16")]
+    where.update({"OPS-7": "To Do", "OPS-2": "To Do"})
+    store.kb("jira").run("UPDATE items SET meta=json_set(meta,'$.status','To Do','$.category','new')")
+    sent.clear()
+    st = store.state()
+    st.run("INSERT INTO facts VALUES('OPS-7',?,?)", json.dumps([{**_branch(state="MERGED"), "live": {"commit": "abc1234", "url": "l", "has": True, "by": None}}]), time.time())
+    answers.save("OPS-7", "live now", "")
+    pilot.moves()
+    assert not sent  # off until the person asks for it
+    settings.save({"autopilot": True, "jira_move_live": "Ready to Review (QA)"})
+    pilot.moves()
+    assert not sent  # not before people there were told why
+    st.run("UPDATE answers SET status='posted', proof=?", facts.sig(facts.get("OPS-7")))
+    pilot.moves()
+    assert sent == [("OPS-7", "2"), ("OPS-7", "3")] and where["OPS-7"] == "Ready to Review (QA)"  # through the one status in between
+    assert st.value("SELECT text FROM feed WHERE kind='moved'") == "Bobot moved it in Jira from To Do to Ready to Review (QA)"
+    where["OPS-7"] = "In Development"  # someone moved it back
+    store.kb("jira").run("UPDATE items SET meta=json_set(meta,'$.status','In Development') WHERE uri='jira:OPS-7'")
+    pilot.moves()
+    assert len(sent) == 2  # that stands
+    settings.save({"jira_move_live": "", "jira_move_started": True})
+    desk.state["tasks"].append({"id": 2, "title": "Jira OPS-2: fix", "note": "", "status": "doing", "owner": "hawk", "by": "bobot", "created_at": "2026-12-11T10:00:00+08:00"})
+    from bobot import agents
+    agents.track()
+    pilot.moves()
+    pilot.moves()
+    assert sent[2:] == [("OPS-2", "2")] and where["OPS-2"] == "In Development"  # an agent started: one step on, once
+
+
+def test_production_is_asked_in_more_than_one_way(home, monkeypatch):
+    from bobot import code, store
+    code._seen.clear()
+    store.state().set_note("live_checks", {"team/app": {"command": ["false"], "find": "x", "else": [{"command": ["echo", '{"version":"0123456789abcdef0123456789abcdef01234567"}'], "find": '"version":\\s*"([0-9a-f]{7,40})"'}]}})
+    out = code.live("team/app")
+    assert out["commit"].startswith("0123456") and out["command"].startswith("echo") and out["why"] == ""
+    code._seen.clear()
+    store.state().set_note("live_checks", {"team/app": {"command": ["sh", "-c", "echo no login >&2; exit 1"], "find": "x"}})
+    assert code.live("team/app") | {"checked": 0} == {"command": "sh -c echo no login >&2; exit 1", "commit": "", "url": "", "checked": 0, "by": None, "why": "no login"}

@@ -48,6 +48,8 @@ DEFAULTS = {
     "jira_until": "",  # until this day
     "jira_auto": False,  # give those issues to coding agents without asking
     "jira_auto_at_once": 3,
+    "jira_move_started": False,  # an issue that is still to do goes to its in-progress status when an agent starts on it
+    "jira_move_live": "",        # the status an issue goes to once its fix is live and the reply about it is posted. Empty: never
     "agents_enabled": True,
     "agents_url": "http://127.0.0.1:7717",
     # Nothing runs by itself until the person has turned it on
@@ -118,6 +120,8 @@ def check(changes: dict) -> dict:
                 time.strptime(changes[key], "%Y-%m-%d")
             except ValueError:
                 raise ValueError(f"{key} must be a day such as 2026-12-31") from None
+    if not re.fullmatch(r"[^\x00-\x1f]{0,60}", changes.get("jira_move_live", "")):
+        raise ValueError("jira_move_live must be the name of a status")
     if not re.fullmatch(r"[\w.:/-]{0,80}", changes.get("codex_model", "")):
         raise ValueError("codex_model must be a model name")
     if "agents_url" in changes and not changes["agents_url"].startswith(("http://127.0.0.1:", "http://localhost:")):

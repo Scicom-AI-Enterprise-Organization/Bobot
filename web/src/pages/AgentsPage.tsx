@@ -24,6 +24,7 @@ function AgentsList() {
   const { data, reload } = useApi<Agents>("/agents", 8000);
   const [give, setGive] = useState<{ session: string; title?: string; note?: string } | null>(null);
   const [tab, setTab] = useTab(["work", "sessions"]);
+  const [range, setRange] = useState("today");
   const stuck = (data?.work ?? []).filter((w) => w.status === "blocked");
   return (
     <>
@@ -37,7 +38,7 @@ function AgentsList() {
             <Button asChild className="mt-2" size="sm" variant="outline"><a href={`#/agents/${w.task}`}>Open, run or reply</a></Button>
           </AlertDescription></Alert>
       ))}
-      {data && <WorkChart work={data.work} runs={data.runs} />}
+      {data && <WorkChart part="numbers" work={data.work} runs={data.runs} range={range} setRange={setRange} />}
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList><TabsTrigger value="work">Work for Bobot <TabsCount>{data?.work.length ?? 0}</TabsCount></TabsTrigger><TabsTrigger value="sessions">All agents here <TabsCount>{data?.sessions.length ?? 0}</TabsCount></TabsTrigger></TabsList>
         <TabsContent value="sessions" className="pt-4">
@@ -55,7 +56,8 @@ function AgentsList() {
             </Table>
           )}
         </TabsContent>
-        <TabsContent value="work" className="pt-4">
+        <TabsContent value="work" className="flex flex-col gap-page-gap pt-4">
+          {data && <WorkChart part="chart" work={data.work} runs={data.runs} range={range} setRange={setRange} />}
           {data?.work.length === 0 ? <EmptyState title="Nothing handed over yet">Work you give to an agent shows here with its result.</EmptyState> : (
             <Table>
               <TableHeader><TableRow><TableHead>Work</TableHead><TableHead>Agent</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Time worked</TableHead><TableHead>Latest news or result</TableHead><TableHead>Given</TableHead></TableRow></TableHeader>

@@ -5,7 +5,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import agents, answers, facts, store, tickets
+from . import agents, answers, facts, settings, store, tickets
 from .ingest import jira
 
 COMMENT = re.compile(r"\n+Comment by ([^:\n]{1,80}): ")
@@ -95,4 +95,4 @@ def one(key: str) -> dict | None:
     return {**{k: m.get(k) for k in ("key", "status", "type", "priority", "assignee", "project", "url", "mine", "closed")}, "id": row["id"], "title": row["title"], "updated": row["mtime"], "raised": _at(m.get("created") or ""),
             "about": parts[0].strip()[:8000], "comments": m.get("comments") or old, "agent": now and {k: now[k] for k in ("task", "session", "status", "note", "why", "there")},
             "work": [{k: w[k] for k in ("task", "session", "title", "status", "note", "given", "started", "ended")} for w in works],
-            "answer": a, "events": _events(m, works, a), "connected": jira.connected(), "check": _verdict(now), "read": {k: (_read.get(key) or {}).get(k) for k in ("at", "why")}}
+            "answer": a, "events": _events(m, works, a), "connected": jira.connected(), "move_live": settings.load()["jira_move_live"], "check": _verdict(now), "read": {k: (_read.get(key) or {}).get(k) for k in ("at", "why")}}

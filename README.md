@@ -9,6 +9,7 @@ An agent that runs on your own computer, learns how you work and write, and draf
 - **One list of what waits for you:** a stuck agent, a decision, a pull request that is ready, replies to post. Everything else goes on by itself.
 - **Every issue step by step:** agent, fix, pull request, checks, live in production, reply. Looked up from GitHub and from the running service every few minutes, never taken from what an agent says.
 - **Checks the agents' work by itself:** it reads each finished result against your rules and sends back what is missing, tells an agent when its pull request conflicts or fails its checks, and reminds one that stopped half-way. Replies are written only from a result that was checked, and written again when the code moves on.
+- **Moves the issue in Jira:** choose the status on the issue's page, also one that is two steps away. If you want, issues go there by themselves once their fix is live and your reply about it is posted.
 - **Learns from three places, kept apart:** this computer, Teams and Jira. Each has its own knowledge base in its own file.
 - **Answers like you:** it studies the messages you wrote and keeps a style you can read and edit.
 - **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
@@ -89,7 +90,7 @@ flowchart LR
 - **Never read:** password and key files, hidden folders, and personal papers such as bank statements, payslips and IDs. Keys and passwords found inside other files are removed before anything is stored. This works by names and patterns, so add your own words in Settings if you keep other private things.
 - **What you approve is what is sent, once.** If the draft was rewritten, or anyone wrote in the chat meanwhile, you included, nothing goes out. If Bobot cannot tell whether a message went out, it says so and does not try again.
 - **Agents get work without your click only after you turn on "Solve my issues by itself".** Then Bobot also writes to them by itself: what is missing in a result (at most twice), a pull request that broke, a reminder when one is idle. After four such messages about one piece of work it stops and the work comes to you. Every message is kept on the issue's page.
-- **Bobot itself never merges, deploys or posts in Jira.** Agents do what your rules allow them, and a Jira reply goes out only when you press Post.
+- **Bobot itself never merges, deploys or posts in Jira.** Agents do what your rules allow them, and a Jira reply goes out only when you press Post. An issue's status changes only when you press Move, or by itself after you turned that on in Settings: then each issue is moved once, so when someone moves it back, that stands.
 - The dashboard listens on this computer only, needs a key that `bobot open` gives your browser, and refuses requests from other websites. Everything is stored in `~/.bobot`, which only you can open. What the agents read is sent to Claude, or to Codex if you choose it, under your account.
 
 ## Good to know
