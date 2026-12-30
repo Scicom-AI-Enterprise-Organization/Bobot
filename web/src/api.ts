@@ -81,13 +81,14 @@ export function useApi<T>(path: string | null, every = 0) {
 /** The open tab of a page, kept in the address (#/replies/sent), so a link, a reload and Back keep it. The first one is the default. */
 export function useTab<T extends string>(tabs: readonly T[]): [T, (tab: string) => void] {
   const [page] = useState(() => location.hash.split("/")[1]);
-  const read = () => { const t = location.hash.split("/")[2] as T; return tabs.includes(t) ? t : tabs[0]; };
+  const names = useRef(tabs);
+  const read = () => { const t = location.hash.split("/")[2] as T; return names.current.includes(t) ? t : names.current[0]; };
   const [tab, setTab] = useState(read);
-  useEffect(() => {
+  useEffect(() => { // once: a listener that is replaced while the address changes misses that change
     const go = () => { if (location.hash.split("/")[1] === page) setTab(read()); };
     addEventListener("hashchange", go);
     return () => removeEventListener("hashchange", go);
-  });
+  }, [page]);
   return [tab, (t) => { location.hash = t === tabs[0] ? `#/${page}` : `#/${page}/${t}`; }];
 }
 
