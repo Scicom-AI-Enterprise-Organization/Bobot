@@ -2,13 +2,17 @@
 
 An agent that runs on your own computer, learns how you work and write, and drafts your Microsoft Teams replies in your style.
 
+![The Replies page: every chat once, with the reply Bobot wrote and what it looked up](docs/images/replies.png)
+
+<sub>All pictures show invented people, chats and issues.</sub>
+
 - **Learns from three places, kept apart:** this computer, Teams and Jira. Each has its own knowledge base in its own file.
 - **Answers like you:** it studies the messages you wrote and keeps a style you can read and edit.
 - **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
 - **Shows who works for it:** a timeline of the agents, what each one does for Bobot, since when and for how long.
 - **Shows your work in numbers:** when you are active, who asks and answers the most, and how long your Jira issues take.
-- **A page for each Jira issue:** how far it is, a timeline of comments and agents' work, and the reply that waits for you.
-- **Post all Jira replies at once**, after you read them in one list.
+- **A page for each Jira issue:** how far it is, the branch, the pull request and whether the fix is live, a timeline of comments and agents' work, and the reply that waits for you.
+- **Post all Jira replies at once**, after you read them in one list, and correct one that is already in Jira.
 - **An inbox for replies:** every chat once, with what is unread, what waits for you and what was sent, and the conversation next to it.
 - **Commands for you:** when an agent needs you to run something, its page shows the command and the script, and a Run button.
 - **Your rules:** what you always want goes on the Rules page, and every agent gets it with its work.
@@ -17,6 +21,16 @@ An agent that runs on your own computer, learns how you work and write, and draf
 - **Works as a swarm:** a planner, several researchers side by side, a writer and a checker for every reply.
 - **Thinks with Claude Code or Codex**, with your own sign-in. It starts with Claude Opus; change the engine or model in Settings. Chrome is always driven by Claude.
 - **Hands work to coding agents** through [agent-agent](https://github.com/Scicom-AI-Enterprise-Organization/Agent-Agent).
+
+## The dashboard
+
+| | |
+| --- | --- |
+| ![Jira](docs/images/jira.png) **Jira**: your issues, what Bobot did for each, and what needs you | ![One issue](docs/images/issue.png) **One issue**: how far it is, its pull request, and what production runs |
+| ![Jira replies](docs/images/jira-replies.png) **Jira replies**: read each one, change it, post it | ![Agents](docs/images/agents.png) **Agents**: who works for Bobot, and for how long |
+| ![An agent's work](docs/images/agent.png) **An agent's work**: what it says, and a Run button when it needs a command from you | ![Insights](docs/images/insights.png) **Insights**: when you are active, who asks the most, how long issues take |
+| ![Knowledge](docs/images/knowledge.png) **Knowledge**: what it learned, apart for this computer, Teams and Jira | ![People and chats](docs/images/people.png) **People and chats**: ignore, draft or automatic, for each chat |
+| ![Your style](docs/images/style.png) **Your style**: how you write, and a playground to try it | ![Rules](docs/images/rules.png) **Rules**: what you always want |
 
 ## Install
 
@@ -108,9 +122,12 @@ flowchart LR
 | `bobot/insights.py` | The numbers on the Insights page |
 | `bobot/agents.py` | agent-agent |
 | `bobot/jobs.py`, `bobot/server.py` | The scheduler and the dashboard's API |
+| `bobot/code.py` | Looks up the branch, the pull request and what production runs |
 | `web/` | The dashboard |
+| `docs/demo.py` | A Bobot with invented data that reaches nobody, for trying a page |
 
 ```bash
 uv run pytest -q                          # tests: no Claude, Teams or Jira needed
 bobot serve & cd web && npm run dev       # dashboard with live reload on port 7789
+node docs/shots.mjs                       # takes the pictures above again, from the demo
 ```

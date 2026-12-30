@@ -1,0 +1,173 @@
+"""A Bobot with invented people, chats and issues, for the pictures in the README and for trying a page.
+
+    uv run python docs/demo.py [port]
+
+It has its own empty home. Teams, Jira, Claude, GitHub and the coding agents are all replaced, so nothing here reaches anyone.
+"""
+import atexit
+import json
+import os
+import random
+import shutil
+import sys
+import tempfile
+import time
+from datetime import datetime
+
+os.environ["BOBOT_HOME"] = tempfile.mkdtemp(prefix="bobot-demo-")
+atexit.register(shutil.rmtree, os.environ["BOBOT_HOME"], ignore_errors=True)
+
+from bobot import agents, code, commands, engine, issue, jobs, rules, server, settings, store, talk  # noqa: E402
+from bobot.ingest import jira, teams  # noqa: E402
+
+NOW, HOUR, DAY = time.time(), 3600, 86400
+ME, SITE, REPO = "Aina Rahman", "example.atlassian.net", "https://github.com/example/parcel-app"
+random.seed(7)
+
+
+def iso(ago: float) -> str:
+    return datetime.fromtimestamp(NOW - ago).astimezone().isoformat()
+
+
+# Settings, style and rules
+settings.save({"autopilot": True, "jira_site": SITE, "jira_email": "aina@example.com", "jira_auto": True, "jira_from": time.strftime("%Y-%m-%d", time.localtime(NOW - 21 * DAY)), "reply_mode": "draft"})
+st = store.state()
+st.set_note("me", ME)
+st.set_note("style", {
+    "summary": "Short and direct, in English with a little Malay. Says what is done first, then what is still open.",
+    "languages": ["English", "Malay"], "length": "One or two short lines", "tone": "Friendly and calm, never formal", "punctuation": "Small letters, few full stops, no exclamation marks",
+    "habits": ["Gives the link instead of explaining", "Says when something is not tested yet"], "greetings": ["hi", "morning"], "common_phrases": ["ok can", "let me check", "will update after lunch"],
+    "avoid": ["Kindly", "Dear all"], "examples": [{"situation": "Asked if a fix is live", "reply": "not yet, waiting for review. will ping u once its out"}, {"situation": "Asked for a file", "reply": "ok can, its in the shared folder already"}],
+    "from_messages": 1840, "learned": NOW - 3 * HOUR})
+rules.save("Every change to the parcel app gets a pull request. Never merge it.", "work")
+rules.save("Never say fixed without proof: link the pull request and say how it was tested.", "both")
+rules.save("Do not promise a date.", "replies")
+
+# Teams
+CHATS = [("c1", "dm", "Daniel Lim", "draft", "Works on the app with you"), ("c2", "group", "Parcel app launch", "draft", "The launch team"), ("c3", "dm", "Priya Nair", "auto", "Tests the app"),
+         ("c4", "dm", "Marcus Tan", "draft", "Your manager"), ("c5", "group", "Design review", "draft", "Designers and you"), ("c6", "dm", "Farah Aziz", "draft", "Runs support"), ("c7", "group", "Build alerts", "ignore", "Only alerts")]
+TALK = {
+    "c1": [(3.2, 0, "Daniel Lim", "morning, the tracking page still shows yesterday's status for some parcels"), (3.1, 1, ME, "let me check, i think its the cache"), (0.4, 0, "Daniel Lim", "any luck? support is asking me. and is the fix in the next release?")],
+    "c2": [(5, 0, "Farah Aziz", "we have 12 tickets about the address form"), (4.6, 1, ME, "ok can, i look at it today"), (0.9, 0, "Marcus Tan", "Aina, can you share the release list before 3pm?")],
+    "c3": [(26, 0, "Priya Nair", "test round 2 is done, 41 of 43 pass"), (25.8, 1, ME, "nice, which 2 fail?"), (1.6, 0, "Priya Nair", "the two on slow phones, where do i find the test build?"), (1.55, 1, ME, "its in the shared folder, under builds. use the newest one")],
+    "c4": [(30, 0, "Marcus Tan", "How is the launch going?"), (29, 1, ME, "on track. 2 open bugs, both have a pull request")],
+    "c5": [(7, 1, ME, "new icons are in the file"), (2.2, 0, "Sofia Reyes", "are these the final sizes? i want to export them")],
+    "c6": [(50, 0, "Farah Aziz", "customers love the new map"), (49, 1, ME, "good to hear, thanks for telling me")]}
+kb, names = store.kb("teams"), {"c1": ["Daniel Lim"], "c2": ["Farah Aziz", "Marcus Tan", "Sofia Reyes"], "c3": ["Priya Nair"], "c4": ["Marcus Tan"], "c5": ["Sofia Reyes"], "c6": ["Farah Aziz"], "c7": ["Build"]}
+ASK = ["can you check the map on small screens?", "is the new build ready?", "where is the test plan?", "the login page looks good now", "do we need a second review?", "thanks, works for me", "when do we freeze the code?"]
+SAY = ["ok can, give me 10 min", "yes, just pushed it", "its in the shared folder", "not yet, still testing", "yup go ahead"]
+for cid, kind, title, policy, reason in CHATS:
+    for day in range(3, 46):
+        if time.localtime(NOW - day * DAY).tm_wday > 4:
+            continue
+        for _ in range(random.randint(0, 4 if cid in ("c1", "c2", "c3") else 2)):
+            at = time.localtime(NOW - day * DAY)
+            t = time.mktime((at.tm_year, at.tm_mon, at.tm_mday, random.choice([9, 10, 10, 11, 11, 14, 15, 15, 16, 17]), random.randint(0, 59), random.randint(0, 59), 0, 0, -1))
+            kb.run("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,'')", cid, int(t * 1000), random.choice(names[cid]), 0, random.choice(ASK))
+            if cid != "c7":
+                kb.run("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,'')", cid, int((t + random.randint(60, 2400)) * 1000), ME, 1, random.choice(SAY))
+    for ago, me, who, text in TALK.get(cid, []):
+        kb.run("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,'')", cid, int((NOW - ago * HOUR) * 1000), who, me, text)
+    last = kb.value("SELECT MAX(ts) FROM messages WHERE chat=?", cid) or 0
+    st.run("INSERT INTO chats(id,kind,title,policy,reason,relationship,tone,last_ts,seen,looked_ts,use_local) VALUES(?,?,?,?,?,?,?,?,?,?,?)", cid, kind, title, policy, reason, reason, "Short and friendly", last, NOW, last if cid in ("c3", "c4", "c6") else 0, int(cid == "c1"))
+    for week in range(6):
+        kb.put(f"teams:{cid}:{week}", "chat", title, f"{title} talks about the parcel app", cid, NOW - week * 7 * DAY)
+
+
+def draft(chat, text, status, confidence, why, trace):
+    ts = kb.value("SELECT MAX(ts) FROM messages WHERE chat=? AND me=0", chat)
+    st.run("INSERT INTO drafts(chat,trigger_ts,status,text,original,confidence,why,trace,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)", chat, ts, status, text, text, confidence, why, json.dumps(trace), NOW - 600, NOW - 600)
+
+
+draft("c1", "found it, the page keeps the old status for a day. fix is in review now, tested on 40 parcels. it goes out with the next release once its approved", "waiting", 0.91, "Both facts are in your notes and in Jira", {
+    "sources": ["local", "teams", "jira"], "found": [
+        {"question": "What makes the status old?", "source": "local", "answer": "The page keeps each status for 24 hours.", "sure": True, "facts": [{"fact": "The cache time was 24 hours, now 5 minutes", "ref": "parcel-app/docs/cache.md"}]},
+        {"question": "Is the fix in the next release?", "source": "jira", "answer": "APP-214 is in review and on the list for the next release.", "sure": True, "facts": [{"fact": "APP-214: In review", "ref": "APP-214"}]}]})
+draft("c5", "yes these are final, u can export them", "waiting", 0.74, "You said the new icons are in the file", {"sources": ["teams"], "found": [{"question": "Are the sizes final?", "source": "teams", "answer": "You shared the new icons today.", "sure": False, "facts": [{"fact": "New icons are in the file", "ref": "Design review"}]}]})
+draft("c3", "its in the shared folder, under builds. use the newest one", "sent", 0.95, "Asked before", {})
+
+# Jira
+PEOPLE = {"me": ME, "daniel": "Daniel Lim", "priya": "Priya Nair", "farah": "Farah Aziz"}
+
+
+def ticket(key, title, status, raised, comments=(), about="", kind="Bug", priority="Medium", solved=None, project="Parcel app"):
+    who = lambda a: {"accountId": a, "displayName": PEOPLE[a]}  # noqa: E731
+    f = {"summary": title, "description": about, "created": iso(raised * DAY), "updated": iso((solved if solved is not None else raised / 3) * DAY), "assignee": who("me"), "reporter": who("priya"),
+         "status": {"name": status, "statusCategory": {"key": "done" if solved is not None else "new"}}, "issuetype": {"name": kind}, "priority": {"name": priority}, "project": {"key": key.split("-")[0], "name": project},
+         "comment": {"comments": [{"id": str(9000 + n), "author": who(a), "created": iso(ago * DAY), "body": body} for n, (a, ago, body) in enumerate(comments)]}}
+    if solved is not None:
+        f["resolutiondate"] = iso(solved * DAY)
+    jira.save({"key": key, "fields": f}, SITE, "me")
+
+
+ABOUT = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Some parcels show the status of the day before. It is right again after a day."}]}, {"type": "table", "content": [
+    {"type": "tableRow", "content": [{"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": t}]}]} for t in r]} for r in (("Parcel", "Page says", "Should say"), ("PX-1042", "On its way", "Delivered"), ("PX-1077", "Packed", "On its way"))]}]}
+ticket("APP-214", "Tracking page shows an old status", "In review", 5, [("priya", 4.6, "Happens on the website and in the app."), ("farah", 2, "Support had 9 calls about this. Is there a fix we can tell them about?")], ABOUT, priority="High")
+ticket("APP-219", "Address form refuses unit numbers with a slash", "In progress", 3, [("farah", 1.5, "12 customers so far, for example 12/3.")], "The form says the address is not valid.")
+ticket("APP-221", "Map is blank on slow phones", "To do", 2, [("priya", 1, "Two phones in the test round.")], "The map stays white for about 20 seconds.")
+ticket("APP-208", "Send a message when a parcel is late", "To do", 9, [("daniel", 6, "Which wording do we use? Aina decides.")], "Customers want to know before they call.", kind="Story")
+ticket("APP-203", "Receipt has the wrong time zone", "To do", 12, [("priya", 3, "Checked, it is right now.")], "Receipts show the time in London.")
+for n in range(64):
+    done = random.uniform(6, 330)
+    ticket(f"{('APP', 'WEB', 'OPS')[n % 3]}-{100 + n}", f"Older issue {n}", "Done", done + random.choice([0.4, 1, 2, 3, 5, 6, 9, 12, 20, 40]), solved=done, project=("Parcel app", "Website", "Operations")[n % 3])
+
+# What agents do
+WORK = [(41, "falcon", "Jira APP-214: tracking page shows an old status", "done", 26, 25.8, 22.5,
+         f"Fixed on branch fix/fresh-status, pull request {REPO}/pull/58.\n\nCause: the page kept each status for 24 hours.\nTests: 212 pass. 40 of 40 parcels show the right status, before it was 27 of 40.\nNot live yet: it waits for a review."),
+        (42, "hawk", "Jira APP-219: address form refuses a slash", "doing", 2.4, 2.3, None, "Found it: the check allows only letters and numbers. Writing tests for 30 real address shapes now."),
+        (43, "owl", "Jira APP-221: map is blank on slow phones", "blocked", 5, 4.9, 1.2, "The map loads all 4,000 stops at once. I have a fix that loads only what is on the screen.\n\nI need the test phones' numbers from you: run this and it lists them:\n! python3 tools/phones.py --list"),
+        (40, "falcon", "Jira APP-203: receipt has the wrong time zone", "done", 74, 73.5, 72.4, "Already fixed in the release of last week. Three receipts checked."),
+        (39, "wren", "Find why the night build is slow", "done", 98, 97, 92, "The pictures were built twice. 31 minutes before, 12 now.")]
+for task, who, title, status, given, began, ended, note in WORK:
+    at = lambda h: NOW - h * HOUR if h is not None else None  # noqa: E731
+    st.run("INSERT INTO work VALUES(?,?,?,?,?,?,?,?)", task, who, title, status, note, at(given), at(began), at(ended))
+    st.run("INSERT INTO handovers(task,session,title,note,chat,origin,created) VALUES(?,?,?,'','','jira',?)", task, who, title, at(given))
+    st.run("INSERT INTO news(task,ts,who,status,text) VALUES(?,?,?,'doing','')", task, at(began), who)
+    st.run("INSERT INTO news(task,ts,who,status,text) VALUES(?,?,?,?,?)", task, at(ended) or NOW - 1500, who, status, note)
+st.run("INSERT INTO tickets(key,why,created) VALUES('APP-208','Someone needs to choose the wording of the message.',?)", NOW - 8 * HOUR)
+for key, text, stands, status, ago in (
+        ("APP-214", f"found it, the page kept each status for a day. fix is in review: {REPO}/pull/58. tested on 40 parcels, all 40 are right now, before it was 27. not live yet", "The fix is tested and waits for a review. It is not live.", "waiting", 0.6),
+        ("APP-203", "yup this one is fixed in last weeks release, 3 receipts checked. ok to close?", "Fixed and live. Priya has checked it too.", "posted", 71)):
+    st.run("INSERT INTO answers(key,text,stands,status,comment,url,why,updated) VALUES(?,?,?,?,'',?,'',?)", key, text, stands, status, f"https://{SITE}/browse/{key}?focusedCommentId=1" if status == "posted" else "", NOW - ago * HOUR)
+for n, (job, ago, detail) in enumerate([("local", 3.1, {"read": {"files": 212}}), ("teams", 3, {"chats": 7}), ("jira", 1.4, {"read": {"issues": 4}}), ("tickets", 1.2, {"given": 1, "need_you": 1}), ("answers", 0.6, {"written": 1}), ("poll", 0.2, {"unread": 3, "read": 3})]):
+    st.run("INSERT INTO runs(job,status,detail,started,ended,calls,cost) VALUES(?,'done',?,?,?,?,?)", job, json.dumps(detail), NOW - ago * HOUR, NOW - ago * HOUR + 40 + 9 * n, n, n * 0.04)
+
+# What it knows about this computer
+local = store.kb("local")
+KNOWN = [("Parcel app", "project"), (ME, "person"), ("Daniel Lim", "person"), ("Priya Nair", "person"), ("Farah Aziz", "person"), ("Marcus Tan", "person"), ("Sofia Reyes", "person"), ("Tracking page", "system"), ("Address form", "system"), ("Map", "system"),
+         ("Website", "project"), ("Operations", "team"), ("Support", "team"), ("Design", "team"), ("Release list", "topic"), ("Test round 2", "topic"), ("Cache", "technology"), ("PostgreSQL", "technology"), ("React", "technology"), ("Python", "technology"), ("Example Post", "company"), ("Night build", "system"), ("Late parcels", "topic"), ("Receipts", "system")]
+LINKS = [(0, 1), (0, 2), (0, 3), (0, 7), (0, 8), (0, 9), (0, 14), (0, 18), (0, 19), (0, 20), (0, 23), (7, 16), (7, 17), (7, 2), (8, 12), (8, 4), (9, 3), (9, 18), (10, 0), (10, 6), (10, 18), (11, 5), (11, 21), (12, 4), (12, 22), (13, 6), (13, 10), (14, 5), (14, 1), (15, 3), (15, 9), (21, 19), (21, 11), (22, 0), (23, 17), (1, 13), (2, 16)]
+for source in (local, kb, store.kb("jira")):
+    for n, (name, kind) in enumerate(KNOWN, 1):
+        source.run("INSERT INTO entities VALUES(?,?,?,?,?)", n, name.lower(), name, kind, "")
+    for a, b in LINKS:
+        source.run("INSERT OR IGNORE INTO edges VALUES(?,?,'works with','p')", a + 1, b + 1)
+for n, (folder, text) in enumerate([("parcel-app", "The app customers use to follow a parcel."), ("website", "The public website."), ("night-build", "Builds and tests everything at night."), ("release-notes", "What changed in each release.")]):
+    local.run("INSERT INTO groups VALUES(?,?,?,'',?)", folder, folder.replace("-", " ").capitalize(), text, NOW - 2 * HOUR)
+    local.run("INSERT INTO folders VALUES(?,'',?,?,?,?,?,?)", folder, folder, 300 + 90 * n, 9_000_000, 240 + 60 * n, 3 + n, NOW - n * DAY)
+    for m in range(30):
+        local.put(f"file:{folder}/{m}.md", "file", f"{folder}/note-{m}.md", text, folder, NOW - m * HOUR)
+
+# Nothing real is reached from here
+SESSIONS = [{"id": "", "name": n, "num": i, "agent": a, "status": s, "folder": f"/home/aina/{f}", "model": m, "goal": g, "last_seen": iso(60 * i)} for i, (n, a, s, f, m, g) in enumerate([
+    ("falcon", "claude", "idle", "parcel-app", "claude-opus-5-6", ""), ("hawk", "claude", "busy", "parcel-app-form", "claude-opus-5-6", "The address form takes every real address"), ("owl", "claude", "idle", "parcel-app-map", "claude-opus-5-6", ""), ("wren", "codex", "busy", "night-build", "", "The night build takes under 10 minutes")], 1)]
+BRANCH = {"repo": "example/parcel-app", "branch": "fix/fresh-status", "url": f"{REPO}/tree/fix/fresh-status", "commit": "4be1c07", "commit_url": f"{REPO}/commit/4be1c07", "open_url": REPO, "also": [],
+          "pulls": [{"number": 58, "url": f"{REPO}/pull/58", "state": "OPEN", "isDraft": False, "baseRefName": "main"}],
+          "live": {"commit": "a90d2f1", "url": f"{REPO}/commit/a90d2f1", "checked": NOW, "command": "kubectl -n parcel get pods -o jsonpath={..image}", "has": False, "by": {"repo": "example/deploy", "commit": "77c0e2a", "url": "https://github.com/example/deploy/commit/77c0e2a", "at": NOW - 4 * DAY}}}
+
+
+def off(*_a, **_k):
+    raise ValueError("This is a demo: nothing is sent and nothing runs")
+
+
+engine.ask = teams.unread_count = jira._get = jira.save_token = agents._call = agents.hand_over = agents.say = agents.close = commands.run = jobs.start = off
+jobs.scheduler, jobs.working_hours = lambda stop: None, lambda *_: True
+jira.connected, issue.refresh, talk.read = lambda: True, lambda key: issue._read.update({key: {"at": time.time(), "why": ""}}), lambda *_a, **_k: []
+agents.sessions, agents.track = lambda: SESSIONS, lambda: None
+code.of = lambda tasks: [BRANCH] if 41 in tasks else []
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 7790
+    print(f"http://127.0.0.1:{port}/#key={settings.key()}", flush=True)
+    uvicorn.run(server.app, host="127.0.0.1", port=port, log_level="warning")
