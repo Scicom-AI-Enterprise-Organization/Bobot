@@ -5,6 +5,7 @@ An agent that runs on your own computer, learns how you work and write, and draf
 - **Learns from three places, kept apart:** this computer, Teams and Jira. Each has its own knowledge base in its own file.
 - **Answers like you:** it studies the messages you wrote and keeps a style you can read and edit.
 - **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
+- **Shows who works for it:** a timeline of the agents, what each one does for Bobot, since when and for how long.
 - **Shows your work in numbers:** when you are active, who asks and answers the most, and how long your Jira issues take.
 - **You choose which issues it works on:** set from and until dates on the Jira page, then hand those issues to an agent in one step.
 - **You choose who it answers:** ignore, draft or automatic, for each chat.

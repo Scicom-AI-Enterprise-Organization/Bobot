@@ -23,7 +23,7 @@ export type Draft = {
   trace: { sources?: string[]; plan?: { reason: string }; found?: Lookup[]; problems?: string[]; handover?: { session: string; title: string; note: string } | null };
 };
 export type Agent = { name: string; num: number; agent: string; status: string; folder: string; model: string; goal: string };
-export type Handover = { id: number; session: string; title: string; status: string; result: string; created: number };
+export type Work = { task: number; session: string; title: string; status: string; note: string; given: number; started: number | null; ended: number | null };
 
 // `bobot open` puts the key after the #, which browsers never send. Kept for this address only.
 const takeKey = () => {

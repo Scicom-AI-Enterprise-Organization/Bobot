@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import engine, learn, reply, settings, store
+from . import agents, engine, learn, reply, settings, store
 from .ingest import jira, local, teams
 
 log = logging.getLogger("bobot")
@@ -160,8 +160,16 @@ def due(now: float, watch: Watch | None = None) -> list[str]:
 
 
 def scheduler(stop: threading.Event):
-    watch = Watch()
+    watch, turn = Watch(), 0
     while not stop.wait(20):
+        turn += 1
+        if turn % 3 == 1 and settings.load()["agents_enabled"]:
+            try:
+                agents.track()
+            except agents.AgentsError:
+                pass  # not running
+            except Exception:
+                log.exception("agents")
         try:
             if settings.load()["autopilot"] and working_hours():
                 watch.look()

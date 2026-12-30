@@ -4,10 +4,11 @@ import {
 } from "@aies-application/scicom-design-system/components";
 import { Bot, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { act, type Agent, ago, api, type Handover, useApi } from "../api";
+import { act, type Agent, ago, api, type Run, useApi, type Work } from "../api";
 import type { PageProps } from "../App";
+import { spent, WorkChart, worked } from "./WorkChart";
 
-type Agents = { up: boolean; error?: string; sessions: Agent[]; handovers: Handover[] };
+type Agents = { up: boolean; error?: string; sessions: Agent[]; work: Work[]; runs: Run[] };
 const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", string]> = {
   idle: ["good", "Free"], busy: ["info", "Working"], waiting: ["warn", "Waiting"], todo: ["default", "To do"], doing: ["info", "In progress"], blocked: ["bad", "Blocked"], done: ["good", "Done"], unknown: ["default", "Not known"],
 };
@@ -21,8 +22,9 @@ export function AgentsPage(_: PageProps) {
       <PageHeader title="Agents" description="Claude Code and Codex sessions on this computer, through agent-agent. Hand work to one, and its result is used when Bobot answers the chat it came from."
         actions={<Button disabled={!data?.up} onClick={() => setGive("")}>Hand over work</Button>} />
       {data && !data.up && <Alert variant="warn"><TriangleAlert /><AlertTitle>agent-agent is not running</AlertTitle><AlertDescription>{data.error}</AlertDescription></Alert>}
-      <Tabs defaultValue="sessions">
-        <TabsList><TabsTrigger value="sessions">Agents <TabsCount>{data?.sessions.length ?? 0}</TabsCount></TabsTrigger><TabsTrigger value="work">Handed over <TabsCount>{data?.handovers.length ?? 0}</TabsCount></TabsTrigger></TabsList>
+      {data && <WorkChart work={data.work} runs={data.runs} />}
+      <Tabs defaultValue="work">
+        <TabsList><TabsTrigger value="work">Work for Bobot <TabsCount>{data?.work.length ?? 0}</TabsCount></TabsTrigger><TabsTrigger value="sessions">All agents here <TabsCount>{data?.sessions.length ?? 0}</TabsCount></TabsTrigger></TabsList>
         <TabsContent value="sessions" className="pt-4">
           {data?.sessions.length === 0 ? <EmptyState icon={<Bot />} title="No agents are running">Open Claude Code or Codex in a project folder and it shows here.</EmptyState> : (
             <Table>
@@ -39,10 +41,16 @@ export function AgentsPage(_: PageProps) {
           )}
         </TabsContent>
         <TabsContent value="work" className="pt-4">
-          {data?.handovers.length === 0 ? <EmptyState title="Nothing handed over yet">Work you give to an agent shows here with its result.</EmptyState> : (
+          {data?.work.length === 0 ? <EmptyState title="Nothing handed over yet">Work you give to an agent shows here with its result.</EmptyState> : (
             <Table>
-              <TableHeader><TableRow><TableHead>Work</TableHead><TableHead>Agent</TableHead><TableHead>Status</TableHead><TableHead>Result</TableHead><TableHead>Given</TableHead></TableRow></TableHeader>
-              <TableBody>{data?.handovers.map((h) => <TableRow key={h.id}><TableCell className="font-medium">{h.title}</TableCell><TableCell>{h.session}</TableCell><TableCell><State s={h.status} /></TableCell><TableCell className="max-w-160 whitespace-normal text-text-2">{h.result}</TableCell><TableCell>{ago(h.created)}</TableCell></TableRow>)}</TableBody>
+              <TableHeader><TableRow><TableHead>Work</TableHead><TableHead>Agent</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Time worked</TableHead><TableHead>Latest news or result</TableHead><TableHead>Given</TableHead></TableRow></TableHeader>
+              <TableBody>{data?.work.map((h) => (
+                <TableRow key={h.task}>
+                  <TableCell className="max-w-80 font-medium whitespace-normal">{h.title}</TableCell><TableCell>{h.session}</TableCell><TableCell><State s={h.status} /></TableCell>
+                  <TableCell className="text-right tabular-nums">{h.started ? spent(worked(h) ?? 0) : ""}</TableCell>
+                  <TableCell className="max-w-160 whitespace-normal text-text-2"><div className="line-clamp-3" title={h.note}>{h.note}</div></TableCell><TableCell>{ago(h.given)}</TableCell>
+                </TableRow>
+              ))}</TableBody>
             </Table>
           )}
         </TabsContent>

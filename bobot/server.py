@@ -323,10 +323,15 @@ def get_insights(days: int = 0):
 
 @app.get("/api/agents")
 def agent_list():
+    out = {"up": True, "sessions": [],
+           "runs": store.state().all("SELECT id,job,status,started,ended,cost FROM runs WHERE started>? ORDER BY id DESC LIMIT 1000", time.time() - 30 * 86400)}
     try:
-        return {"up": True, "sessions": agents.sessions(), "handovers": agents.handovers()}
+        out["sessions"] = agents.sessions()
+        if settings.load()["agents_enabled"]:
+            agents.track()
     except agents.AgentsError as e:
-        return {"up": False, "error": str(e), "sessions": [], "handovers": agents.handovers()}
+        out |= {"up": False, "error": str(e)}
+    return {**out, "work": agents.work()}
 
 
 class HandOver(BaseModel):

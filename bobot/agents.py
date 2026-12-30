@@ -4,9 +4,11 @@ A hand-over gives a coding agent real work, with a shell. So Bobot may suggest o
 person's click sends it: a Teams message can never start an agent by itself.
 """
 import json
+import re
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 
 from . import settings, store
 
@@ -59,6 +61,43 @@ def hand_over(session: str, title: str, note: str, chat: str = "", origin: str =
     hid = store.state().run("INSERT INTO handovers(task,session,title,note,chat,origin,created) VALUES(?,?,?,?,?,?,?)",
                             task, session, title, note, chat, origin, time.time())
     return {"id": hid, "task": task}
+
+
+STARTED = re.compile(r"#(\d+) .*: (?:to do|blocked) → in progress\b")
+
+
+def _at(text: str | None) -> float | None:
+    return datetime.fromisoformat(text).timestamp() if text else None
+
+
+def track():
+    """Remember when each piece of work for Bobot was given, started and finished. agent-agent keeps only its newest
+    events, so this runs all the time. For Bobot is what it handed over, and cards a session named bobot gave out."""
+    st = store.state()
+    state = _call("/api/state")
+    ours = {r["task"] for r in st.all("SELECT task FROM handovers WHERE task IS NOT NULL")}
+    begun: dict[int, float] = {}
+    for e in state.get("events") or []:
+        if e.get("kind") == "task" and (m := STARTED.match(str(e.get("detail")))):
+            begun[int(m[1])] = min(_at(e["at"]), begun.get(int(m[1]), float("inf")))
+    for t in state.get("tasks") or []:
+        if t["id"] not in ours and str(t.get("by")).lower() != "bobot":
+            continue
+        status, since = t.get("status") or "unknown", _at(t.get("since"))
+        started = begun.get(t["id"]) or (since if status == "doing" else None)
+        ended = (_at(t.get("done_at")) or since) if status == "done" else since if status == "blocked" else None
+        st.run("INSERT INTO work(task,session,title,status,note,given,started,ended) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(task) DO UPDATE SET session=excluded.session, "
+               "title=excluded.title, status=excluded.status, note=excluded.note, started=COALESCE(work.started,excluded.started), ended=excluded.ended",
+               t["id"], t.get("owner") or "", t["title"], status, t.get("note") or "", _at(t.get("created_at")) or time.time(), started, ended)
+
+
+def work() -> list[dict]:
+    """What agents do for Bobot: what is going on first, then the newest."""
+    rows = store.state().all("SELECT * FROM work ORDER BY CASE status WHEN 'doing' THEN 0 WHEN 'blocked' THEN 1 WHEN 'todo' THEN 2 ELSE 3 END, given DESC LIMIT 200")
+    for r in rows:
+        if r["status"] == "todo" or "Handed over from Bobot." in r["note"]:
+            r["note"] = ""  # still what was asked, no news yet
+    return rows
 
 
 def handovers(chat: str | None = None) -> list[dict]:

@@ -723,6 +723,26 @@ def test_hand_over_and_its_result(home, monkeypatch):
     assert agents.handovers("c1")[0]["result"] == "fixed in 4f1c"
 
 
+def test_time_worked_for_bobot_is_kept(home, monkeypatch):
+    from bobot import agents
+    at = lambda m: f"2026-12-30T10:{m:02}:00.50000+08:00"
+    card = {"id": 7, "title": "Fix: it", "note": "", "owner": "falcon", "by": "bobot", "status": "done", "created_at": at(0), "since": at(9), "done_at": at(9)}
+    other = {**card, "id": 8, "by": "hawk"}
+    waiting = {**card, "id": 9, "status": "todo", "note": "please do", "done_at": None}
+    state = {"tasks": [card, other, waiting], "events": [{"kind": "task", "at": at(2), "detail": "#7 Fix: it: to do → in progress, note: x"},
+                                                         {"kind": "message", "at": at(1), "detail": "#7 x: to do → in progress"}]}
+    monkeypatch.setattr(agents, "_call", lambda path, body=None: json.loads(json.dumps(state)))
+    agents.track()
+    todo, done = agents.work()
+    assert done["ended"] - done["started"] == 420 and done["started"] - done["given"] == 120
+    assert todo["task"] == 9 and todo["note"] == "" and todo["started"] is None and todo["ended"] is None
+    state["events"] = []  # agent-agent forgets, Bobot does not
+    state["tasks"][2].update(status="doing", since=at(20))
+    agents.track()
+    doing, done = agents.work()
+    assert done["ended"] - done["started"] == 420 and doing["started"] - doing["given"] == 1200
+
+
 def test_api_answers_only_the_dashboard(chat, monkeypatch):
     from fastapi.testclient import TestClient
 
