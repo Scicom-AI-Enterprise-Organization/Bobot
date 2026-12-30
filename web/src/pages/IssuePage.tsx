@@ -8,11 +8,12 @@ import type { PageProps } from "../App";
 import { HandoverSheet, State } from "./AgentsPage";
 import { type Answer, AnswerCard, WAITS } from "./JiraReplies";
 import { plainText, RichText } from "./RichText";
+import { SayBox } from "./SayBox";
 import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
 
 type Event = { ts: number; kind: string; who: string; text: string; task: number | null };
 type Full = { key: string; title: string; status: string; type: string; priority: string; assignee: string; project: string; url: string; mine: boolean; closed: boolean; updated: number; raised: number | null; about: string;
-  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean };
+  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string; there: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean };
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DAY = 86400;
 
@@ -30,6 +31,12 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
       <PageHeader title={i.title.slice(i.key.length + 1)} description={[i.key, i.type, i.priority && `${i.priority} priority`, i.project, `assigned to ${i.assignee || "nobody"}`].filter(Boolean).join(" · ")}
         actions={<><Button variant="outline" asChild><a href={i.url} target="_blank" rel="noreferrer">Open in Jira<ExternalLink /></a></Button><Button variant="outline" onClick={() => setGive(true)}>Hand over</Button></>} />
       <Steps i={i} />
+      {i.agent?.task ? (
+        <SayBox task={i.agent.task} who={i.agent.session} there={!!i.agent.there} sent={changed} other={() => setGive(true)}
+          hint={i.agent.status === "blocked" ? "Give what it needs, or tell it what to do instead" : i.agent.there === "busy" ? "It is working now. It reads this as soon as it can" : "Tell it what to do next"}
+          ready={[["Fix what is left", `Go on with ${i.key}. Find out what in this issue is still not fixed, fix it on the same branch, test it and push it. Say in the card what is fixed now and what is not. ${i.url}`],
+            ["Find the cause", `${i.key}: find the cause of what is still open, from the calls in the issue. Say what you checked, what the cause is, and how to fix it. ${i.url}`], ["How far are you?", `How far are you with ${i.key}, and what is still open?`]]} />
+      ) : !i.closed && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1">{i.agent?.why || "No agent has this issue yet."}</span><Button onClick={() => setGive(true)}>Give it to an agent</Button></div>}
       {waits && <AnswerCard a={i.answer!} connected={i.connected} busy={!!overview?.active.includes("answers")} changed={changed} title="The reply that waits for you" />}
       {waits && !i.connected && <p className="text-sm text-muted-foreground">To post from here, <a className="text-primary-text hover:underline" href="#/jira/connect">connect Jira once</a>.</p>}
       <Chart i={i} />

@@ -1,10 +1,11 @@
-import { Alert, AlertDescription, Badge, Button, Card, EmptyState, Label, PageHeader, Textarea } from "@aies-application/scicom-design-system/components";
+import { Alert, AlertDescription, Badge, Button, EmptyState, PageHeader } from "@aies-application/scicom-design-system/components";
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
-import { act, type Agent, ago, api, useApi, useUnsent, type Work } from "../api";
+import { act, type Agent, ago, api, useApi, type Work } from "../api";
 import { HandoverSheet, State } from "./AgentsPage";
 import { Commands, type Offer, type Ran } from "./Commands";
 import { plainText, RichText } from "./RichText";
+import { SayBox } from "./SayBox";
 import { spent, worked } from "./WorkChart";
 
 type News = { ts: number; who: string; status: string; text: string };
@@ -15,16 +16,9 @@ const DID: Record<string, string> = { doing: "started", done: "finished", blocke
 /** One piece of work: how it stands, everything said about it, and a box to write to the agent. */
 export function WorkPage({ task }: { task: string }) {
   const { data: w, error, reload } = useApi<Full>(`/agents/work/${task}`, 5000);
-  const [text, setText] = useUnsent(`work-${task}`);
-  const [busy, setBusy] = useState(false);
   const [other, setOther] = useState(false);
   const back = <a className="inline-flex items-center gap-1 text-sm text-primary-text hover:underline" href="#/agents"><ArrowLeft className="size-4" />All work</a>;
   if (!w) return <>{back}{error ? <EmptyState title="This work is not here">{error}</EmptyState> : <p className="text-sm text-muted-foreground" role="status">Asking the agent how it goes…</p>}</>;
-  const send = async () => {
-    setBusy(true);
-    if (await act(api(`/agents/work/${task}/say`, "POST", { text }))) setText("");
-    setBusy(false); void reload();
-  };
   // The card, and the agent's own window: the same news is often in both, so the note is folded when the agent wrote to the person right after it
   const said = [
     ...w.news.map((n) => ({ mine: n.who === "you", ts: n.ts, text: n.text, fold: n.who !== "you" && w.talk.some((t) => !t.me && t.ts >= n.ts && t.ts - n.ts < 180),
@@ -52,17 +46,8 @@ export function WorkPage({ task }: { task: string }) {
         {said.map((s) => <Said key={`${s.ts}${s.who}`} {...s} />)}
       </ol>
       <Commands task={w.task} who={w.session || "The agent"} offers={w.commands} ran={w.ran} changed={reload} />
-      <Card className="flex flex-col gap-2 p-4">
-        <Label htmlFor="say">Write to {w.session || "the agent"}</Label>
-        <Textarea id="say" rows={4} value={text} disabled={!w.agent} onChange={(e) => setText(e.target.value)}
-          placeholder={w.status === "blocked" ? "Give what it needs, or tell it what to do instead" : "Ask how it goes, or change what it should do"}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (text.trim() && !busy) void send(); } }} />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button disabled={!w.agent || !text.trim() || busy} onClick={send}>Send to {w.session || "the agent"}</Button>
-          {!w.agent && <Button variant="outline" onClick={() => setOther(true)}>Give it to another agent</Button>}
-          <span className="text-xs text-muted-foreground">Enter sends, Shift+Enter makes a new line. The agent takes this as your word, and it can run commands. Its answer shows here.</span>
-        </div>
-      </Card>
+      <SayBox task={w.task} who={w.session} there={!!w.agent} sent={reload} other={() => setOther(true)}
+        hint={w.status === "blocked" ? "Give what it needs, or tell it what to do instead" : "Ask how it goes, or change what it should do"} />
       {other && <HandoverSheet title={w.title} note={`${w.asked}\n\nWhat was found so far, on card #${w.task}:\n${w.note}`.trim()} onClose={() => setOther(false)} />}
     </>
   );
