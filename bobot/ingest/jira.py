@@ -118,15 +118,40 @@ def _said(node) -> str:
     return "".join((node.get("text", "") + "".join(_said(n) for n in node.get("content") or [])).split())
 
 
+def _files(node, inline: list, blocks: list):
+    """The sound, pictures and files of a comment, in their order: the ones inside a line, and the ones that stand alone."""
+    for n in node.get("content") or []:
+        if n.get("type") == "mediaInline":
+            inline.append(n)
+        elif n.get("type") in ("mediaSingle", "mediaGroup"):
+            blocks.append(n)
+        else:
+            _files(n, inline, blocks)
+
+
+def _kept(old: dict, new: dict) -> dict:
+    """The new words with the files the comment had: changing what a comment says must not take its sound and pictures away."""
+    inline, blocks = [], []
+    _files(old, inline, blocks)
+    if inline:
+        if not new["content"]:
+            new["content"].append({"type": "paragraph", "content": []})
+        for n in inline:
+            new["content"][-1]["content"] += [{"type": "text", "text": " "}, n]
+    new["content"] += blocks
+    return new
+
+
 def correct(key: str, url: str, was: str, text: str) -> str:
-    """Change a comment that was posted from here. Refused when it is not what was posted any more."""
+    """Change a comment that was posted from here. Its files stay. Refused when it is not what was posted any more."""
     m = re.search(r"focusedCommentId=(\d+)$", url)
     if not re.fullmatch(r"[A-Z][A-Z0-9_]+-\d+", key) or not m:
         raise JiraError("Bobot does not know which comment this was")
     path = f"/rest/api/3/issue/{key}/comment/{m[1]}"
-    if _said(_get(path).get("body") or {}) != _said(_body(was)):
+    now = _get(path).get("body") or {}
+    if _said(now) != _said(_body(was)):
         raise JiraError("The comment was changed in Jira meanwhile. Change it there")
-    _get(path, {"body": _body(text)}, "PUT")
+    _get(path, {"body": _kept(now, _body(text))}, "PUT")
     return url
 
 

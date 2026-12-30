@@ -1025,6 +1025,12 @@ def test_a_posted_reply_can_be_corrected(desk, monkeypatch):
     with pytest.raises(jira.JiraError, match="changed in Jira"):
         answers.post("OPS-7", "x", st.value("SELECT updated FROM answers"))  # someone edited it there
     assert len(sent) == 1
+    # a comment with sound and a picture keeps them when its words change
+    clip, pic = {"type": "mediaInline", "attrs": {"id": "a1", "type": "file"}}, {"type": "mediaSingle", "content": [{"type": "media", "attrs": {"id": "p1", "type": "file"}}]}
+    there["body"] = {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Audio, measured from the sound. "}, clip, {"type": "text", "text": " "}]}, pic]}
+    assert jira.correct("OPS-7", "https://x.atlassian.net/browse/OPS-7?focusedCommentId=6", "Audio, measured from the sound.", "audio, pls listen").endswith("=6")
+    body = sent[1][2]["body"]["content"]
+    assert [n["type"] for n in body] == ["paragraph", "mediaSingle"] and body[0]["content"][0]["text"] == "audio, pls listen" and body[0]["content"][-1] == clip and body[1] == pic
 
 
 def test_the_code_of_an_issue_is_looked_up(home, monkeypatch, tmp_path):
