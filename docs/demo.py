@@ -9,6 +9,7 @@ import json
 import os
 import random
 import shutil
+import signal
 import sys
 import tempfile
 import time
@@ -168,6 +169,7 @@ code.of = lambda tasks: [BRANCH] if 41 in tasks else []
 
 if __name__ == "__main__":
     import uvicorn
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # so the made-up home is deleted too
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 7790
     print(f"http://127.0.0.1:{port}/#key={settings.key()}", flush=True)
     uvicorn.run(server.app, host="127.0.0.1", port=port, log_level="warning")
