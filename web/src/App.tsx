@@ -30,7 +30,7 @@ const PAGES = {
   settings: { label: "Settings", icon: <Gear />, page: SettingsPage },
 } as const;
 type Key = keyof typeof PAGES;
-const GROUPS: [string, Key[]][] = [["Work", ["overview", "insights", "replies", "jira", "people", "style", "rules"]], ["What Bobot knows", ["knowledge"]], ["System", ["agents", "activity", "settings"]]];
+const GROUPS: [string, Key[]][] = [["Work", ["overview", "replies", "jira", "people", "style", "rules", "insights"]], ["What Bobot knows", ["knowledge"]], ["System", ["agents", "activity", "settings"]]];
 const here = (): Key => { const k = location.hash.slice(2).split("/")[0]; return k in PAGES ? (k as Key) : "overview"; };
 
 export function App() {

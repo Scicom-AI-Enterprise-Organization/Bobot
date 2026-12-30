@@ -12,6 +12,7 @@ export const clock = (t: number, days = false) => new Date(t * 1000).toLocaleStr
 export const LOOK: Record<string, { name: string; color: ChartColor; fill: string }> = {
   wait: { name: "Waiting to start", color: "muted", fill: "bg-muted-foreground/40" }, doing: { name: "Working", color: "primary", fill: "bg-primary" },
   done: { name: "Finished", color: "good", fill: "bg-good-fill" }, blocked: { name: "Blocked or failed", color: "bad", fill: "bg-bad-fill" },
+  mark: { name: "A moment", color: "muted", fill: "bg-foreground" }, // a dot on top of a bar must not take the bar's colour
 };
 /** `dot`: a moment, not a stretch of time. */
 export type Bar = { from: number; to: number; look: string; tip: string; dot?: boolean };

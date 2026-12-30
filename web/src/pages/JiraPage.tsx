@@ -6,6 +6,7 @@ import type { PageProps } from "../App";
 import { HandoverSheet } from "./AgentsPage";
 import { IssuePage } from "./IssuePage";
 import { plainText } from "./RichText";
+import { JiraNumbers, JiraTimeline } from "./JiraCharts";
 import { JiraConnect, JiraReplies } from "./JiraReplies";
 import { type Issue, StepCells, StepHeads } from "./Steps";
 
@@ -90,7 +91,8 @@ function Issues({ overview, refresh, connecting }: PageProps & { connecting: boo
             {link && !link.connected && <p className="text-sm"><Badge variant="warn" dot>New issues do not come in</Badge> <a className="text-primary-text hover:underline" href="#/jira/connect">Connect Jira with your token</a> so Bobot can read them.</p>}
           </section>
           <StatStrip>{STAGES.map(([s, label, color, hint]) => <StatCell key={s} label={label} value={s === "reply" ? overview?.answers ?? 0 : views.mine.filter((i) => stage(i) === s).length} tone={color} hint={hint} pressed={only === s}
-            onClick={() => { if (s === "reply") { setOnly(null); setView("replies"); } else { setView("mine"); setStatus([]); setOnly(only === s ? null : s); } }} />)}</StatStrip></>}
+            onClick={() => { if (s === "reply") { setOnly(null); setView("replies"); } else { setView("mine"); setStatus([]); setOnly(only === s ? null : s); } }} />)}</StatStrip>
+          <JiraNumbers issues={views.mine} /></>}
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl aria-label="Which issues" value={view} onValueChange={(v) => { setView(v); setStatus([]); setOnly(null); }} options={[
               { value: "mine", label: `Assigned to you (${views.mine.length})` }, { value: "waiting", label: `Mentions you (${views.waiting.length})` }, { value: "all", label: `All (${views.all.length})` }, { value: "replies", label: `Replies to post (${overview?.answers ?? 0})` }]} />
@@ -118,6 +120,7 @@ function Issues({ overview, refresh, connecting }: PageProps & { connecting: boo
               </TableRow>
             ))}</TableBody>
           </Table>}
+          {view !== "replies" && <JiraTimeline issues={views.mine} />}
         </div>
       )}
       <ConfirmDialog tone="primary" open={asking} onOpenChange={setAsking} title={`Let agents work on ${left} ${left === 1 ? "issue" : "issues"} without asking you?`}

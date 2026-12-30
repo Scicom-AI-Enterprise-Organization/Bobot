@@ -40,7 +40,7 @@
 
 | | |
 | --- | --- |
-| ![Jira](docs/images/jira.png) **1. Your issues.** Choose the dates, and let agents start. Each row shows the six steps of an issue. | ![One issue](docs/images/issue.png) **2. One issue.** How far it is, what Bobot found when it checked the agent's result, the pull request and its checks, and what production runs. |
+| ![Jira](docs/images/jira.png) **1. Your issues.** Choose the dates, and let agents start. Each row shows the six steps of an issue, and the charts show how far they all are, how long each part takes, and every issue over time. | ![One issue](docs/images/issue.png) **2. One issue.** How far it is, what Bobot found when it checked the agent's result, the pull request and its checks, and what production runs. |
 | ![Jira replies](docs/images/jira-replies.png) **3. The reply.** Written in your style, with the links and the numbers. Change it if you like. | ![Post all](docs/images/post-all.png) **4. Post.** One reply, or all of them after you read them in one list. Nothing goes out without that click. |
 
 ![An issue whose fix is live: every step done, the status moved in Jira, and the whole story below](docs/images/issue-live.png)

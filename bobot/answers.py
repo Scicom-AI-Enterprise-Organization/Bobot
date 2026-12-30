@@ -30,7 +30,7 @@ def issues() -> list[dict]:
         day = (m.get("created") or "")[:10]
         if not m["url"].startswith(site) or not m.get("mine") or m.get("closed") or tickets.CLOSED.search(m["status"]) or day < cfg["jira_from"] or (cfg["jira_until"] and day > cfg["jira_until"]):
             continue
-        out.append({"id": r["id"], "key": m["key"], "title": r["title"], "url": m["url"], "state": m["status"], "category": m.get("category", ""), "asked": m.get("waiting"), "comments": m.get("comments") or [], "work": work.get(m["key"]), "answer": rows.get(m["key"])})
+        out.append({"id": r["id"], "key": m["key"], "title": r["title"], "url": m["url"], "state": m["status"], "category": m.get("category", ""), "raised": m.get("created") or "", "asked": m.get("waiting"), "comments": m.get("comments") or [], "work": work.get(m["key"]), "answer": rows.get(m["key"])})
     return out
 
 

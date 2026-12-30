@@ -96,3 +96,19 @@ def one(key: str) -> dict | None:
             "about": parts[0].strip()[:8000], "comments": m.get("comments") or old, "agent": now and {k: now[k] for k in ("task", "session", "status", "note", "why", "there")},
             "work": [{k: w[k] for k in ("task", "session", "title", "status", "note", "given", "started", "ended")} for w in works],
             "answer": a, "events": _events(m, works, a), "connected": jira.connected(), "move_live": settings.load()["jira_move_live"], "check": _verdict(now), "read": {k: (_read.get(key) or {}).get(k) for k in ("at", "why")}}
+
+
+def flow() -> list[dict]:
+    """The person's open issues in the chosen dates over time: when each was raised, who had it from when to when,
+    and when its pull request, its fix in production and its reply came. For the charts on the Jira page."""
+    work, progress, out = {w["task"]: w for w in agents.work()}, tickets.progress(), []
+    for i in answers.issues():
+        code, a = facts.get(i["key"]), i["answer"]
+        pulls = [p for b in code for p in b["pulls"] or []]
+        out.append({
+            "key": i["key"], "title": i["title"], "raised": _at(i["raised"]),
+            "cards": [{k: w[k] for k in ("task", "session", "title", "status", "given", "started", "ended")} for t in (progress.get(i["key"]) or {}).get("tasks", []) if (w := work.get(t))],
+            "pull": min((t for p in pulls if (t := _at(p["created"]))), default=None), "merged": min((t for p in pulls if (t := _at(p["merged"]))), default=None),
+            "live": next((b["live"]["by"]["at"] for b in code if (b["live"] or {}).get("has") and b["live"].get("by")), None),
+            "reply": {"status": a["status"], "ts": a["updated"]} if a and a["status"] in ("posted", "waiting", "failed", "unsure") else None})
+    return out

@@ -162,6 +162,11 @@ def one_issue(key: str):
     return out
 
 
+@app.get("/api/jira/flow")
+def jira_flow():
+    return issue.flow()
+
+
 @app.get("/api/jira/connected")
 def jira_connected():
     return {"connected": jira.connected()}

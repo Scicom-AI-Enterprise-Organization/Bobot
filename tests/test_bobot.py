@@ -1257,6 +1257,10 @@ def test_an_issue_has_its_own_story(home):
     kb.run("UPDATE items SET meta=json_remove(meta,'$.comments')")
     assert issue.one("OPS-7")["comments"] == [{"who": "Ben Tan", "at": "", "text": "still broken: help"}]
     assert issue.one("OPS-8") is None
+    settings.save({"jira_from": "2026-12-01"})
+    st.run("INSERT INTO facts VALUES('OPS-7',?,?)", json.dumps([_branch(state="MERGED", merged="2026-12-11T10:00:00Z")]), time.time())
+    [f] = issue.flow()
+    assert f["key"] == "OPS-7" and f["raised"] == issue._at("2026-12-02T10:00:00.000+0800") and [c["task"] for c in f["cards"]] == [9] and f["pull"] < f["merged"] and f["live"] is None and f["reply"]["status"] == "waiting"
 
 
 def test_jira_text_keeps_tables_lists_and_links():
