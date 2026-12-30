@@ -1,7 +1,7 @@
 import {
   AppShell, Badge, EmptyState, Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, Sidebar, SidebarItem, SidebarSection, TopBar, TopBarTools,
 } from "@aies-application/scicom-design-system/components";
-import { Activity, BookOpen, Bot, ChartColumn, KeyRound, LayoutDashboard, MessageSquareReply, PenLine, Settings as Gear, SquareKanban, Users } from "lucide-react";
+import { Activity, BookOpen, Bot, ChartColumn, KeyRound, LayoutDashboard, MessageSquareReply, PenLine, Scale, Settings as Gear, SquareKanban, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NO_KEY, type Overview, useApi } from "./api";
 import { ActivityPage } from "./pages/ActivityPage";
@@ -12,6 +12,7 @@ import { KnowledgePage } from "./pages/KnowledgePage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PeoplePage } from "./pages/PeoplePage";
 import { RepliesPage } from "./pages/RepliesPage";
+import { RulesPage } from "./pages/RulesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StylePage } from "./pages/StylePage";
 
@@ -21,6 +22,7 @@ const PAGES = {
   replies: { label: "Replies", icon: <MessageSquareReply />, page: RepliesPage },
   people: { label: "People and chats", icon: <Users />, page: PeoplePage },
   style: { label: "Your style", icon: <PenLine />, page: StylePage },
+  rules: { label: "Rules", icon: <Scale />, page: RulesPage },
   knowledge: { label: "Knowledge", icon: <BookOpen />, page: KnowledgePage },
   jira: { label: "Jira", icon: <SquareKanban />, page: JiraPage },
   agents: { label: "Agents", icon: <Bot />, page: AgentsPage },
@@ -28,7 +30,7 @@ const PAGES = {
   settings: { label: "Settings", icon: <Gear />, page: SettingsPage },
 } as const;
 type Key = keyof typeof PAGES;
-const GROUPS: [string, Key[]][] = [["Work", ["overview", "insights", "replies", "people", "style"]], ["What Bobot knows", ["knowledge", "jira"]], ["System", ["agents", "activity", "settings"]]];
+const GROUPS: [string, Key[]][] = [["Work", ["overview", "insights", "replies", "people", "style", "rules"]], ["What Bobot knows", ["knowledge", "jira"]], ["System", ["agents", "activity", "settings"]]];
 const here = (): Key => { const k = location.hash.slice(2).split("/")[0]; return k in PAGES ? (k as Key) : "overview"; };
 
 export function App() {
@@ -58,7 +60,7 @@ export function App() {
           {GROUPS.map(([label, keys]) => (
             <SidebarSection key={label} label={label}>
               {keys.map((k) => (
-                <SidebarItem key={k} icon={PAGES[k].icon} label={PAGES[k].label} href={`#/${k}`} active={at === k} count={(k === "replies" ? waiting : k === "agents" ? data?.blocked : 0) || undefined} />
+                <SidebarItem key={k} icon={PAGES[k].icon} label={PAGES[k].label} href={`#/${k}`} active={at === k} count={(k === "replies" ? waiting : k === "agents" ? data?.blocked : k === "jira" ? data?.answers : 0) || undefined} />
               ))}
             </SidebarSection>
           ))}

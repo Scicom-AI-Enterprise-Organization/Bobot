@@ -1,7 +1,7 @@
 import { Alert, AlertDescription, Badge, Button, Card, EmptyState, Label, PageHeader, Textarea } from "@aies-application/scicom-design-system/components";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useState } from "react";
-import { act, type Agent, ago, api, useApi, type Work } from "../api";
+import { act, type Agent, ago, api, useApi, useUnsent, type Work } from "../api";
 import { HandoverSheet, State } from "./AgentsPage";
 import { spent, worked } from "./WorkChart";
 
@@ -13,11 +13,11 @@ const DID: Record<string, string> = { doing: "started", done: "finished", blocke
 /** One piece of work: how it stands, everything said about it, and a box to write to the agent. */
 export function WorkPage({ task }: { task: string }) {
   const { data: w, error, reload } = useApi<Full>(`/agents/work/${task}`, 5000);
-  const [text, setText] = useState("");
+  const [text, setText] = useUnsent(`work-${task}`);
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState(false);
   const back = <a className="inline-flex items-center gap-1 text-sm text-primary-text hover:underline" href="#/agents"><ArrowLeft className="size-4" />All work</a>;
-  if (!w) return <>{back}{error && <EmptyState title="This work is not here">{error}</EmptyState>}</>;
+  if (!w) return <>{back}{error ? <EmptyState title="This work is not here">{error}</EmptyState> : <p className="text-sm text-muted-foreground" role="status">Asking the agent how it goes…</p>}</>;
   const send = async () => {
     setBusy(true);
     if (await act(api(`/agents/work/${task}/say`, "POST", { text }), `Sent to ${w.session}`)) setText("");
@@ -35,7 +35,7 @@ export function WorkPage({ task }: { task: string }) {
       </div>
       {w.issues.length > 0 && (
         <Alert><AlertDescription>
-          Bobot does not write in Jira, so any reply there is yours to post.
+          Nothing is posted in Jira by itself. <a className="text-primary-text hover:underline" href="#/jira/replies">See the replies that wait for you</a>
           <ul className="mt-1">{w.issues.map((i) => <li key={i.key}><a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={i.url} target="_blank" rel="noreferrer">{i.title}<ExternalLink className="size-3" /></a></li>)}</ul>
         </AlertDescription></Alert>
       )}
@@ -48,11 +48,11 @@ export function WorkPage({ task }: { task: string }) {
         <Label htmlFor="say">Write to {w.session || "the agent"}</Label>
         <Textarea id="say" rows={4} value={text} disabled={!w.agent} onChange={(e) => setText(e.target.value)}
           placeholder={w.status === "blocked" ? "Give what it needs, or tell it what to do instead" : "Ask how it goes, or change what it should do"}
-          onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && text.trim() && !busy) void send(); }} />
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (text.trim() && !busy) void send(); } }} />
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={!w.agent || !text.trim() || busy} onClick={send}>Send to {w.session || "the agent"}</Button>
           {!w.agent && <Button variant="outline" onClick={() => setOther(true)}>Give it to another agent</Button>}
-          <span className="text-xs text-muted-foreground">The agent takes this as your word, and it can run commands. Its answer shows here.</span>
+          <span className="text-xs text-muted-foreground">Enter sends, Shift+Enter makes a new line. The agent takes this as your word, and it can run commands. Its answer shows here.</span>
         </div>
       </Card>
       {other && <HandoverSheet title={w.title} note={`${w.asked}\n\nWhat was found so far, on card #${w.task}:\n${w.note}`.trim()} onClose={() => setOther(false)} />}

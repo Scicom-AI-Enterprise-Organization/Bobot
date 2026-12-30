@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import agents, engine, learn, reply, settings, store, tickets
+from . import agents, answers, engine, learn, reply, settings, store, tickets
 from .ingest import jira, local, teams
 
 log = logging.getLogger("bobot")
@@ -72,9 +72,9 @@ def _style(p):
     return {"learned": bool(learn.learn_style(p, force=True))}
 
 
-JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style, "tickets": tickets.give}
+JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style, "tickets": tickets.give, "answers": lambda p: answers.write(p, every=True)}
 TEAMS_JOBS = {"first", "teams", "poll"}
-NEEDS = {"first": ("jira", "local", "teams"), "local": ("local",), "teams": ("teams",), "jira": ("jira",), "poll": ("teams",), "style": ("style",), "tickets": ("tickets",)}
+NEEDS = {"first": ("jira", "local", "teams"), "local": ("local",), "teams": ("teams",), "jira": ("jira",), "poll": ("teams",), "style": ("style",), "tickets": ("tickets",), "answers": ("answers",)}
 
 
 def start(job: str, work=None) -> int:
@@ -114,6 +114,7 @@ def recover():
     st = store.state()
     st.run("UPDATE runs SET status='failed', detail='Bobot was stopped', ended=? WHERE status='running'", time.time())
     st.run("UPDATE drafts SET status='unsure', why='Bobot was stopped while sending: check the chat' WHERE status='sending'")
+    st.run("UPDATE answers SET status='unsure', why='Bobot was stopped while posting: look at the issue' WHERE status='posting'")
 
 
 def working_hours(now: float | None = None) -> bool:
@@ -152,6 +153,8 @@ def due(now: float, watch: Watch | None = None) -> list[str]:
         out.append("jira")
     if cfg["jira_auto"] and cfg["agents_enabled"] and since("tickets") > 300 and "tickets" not in active() and tickets.wanted(since("tickets") > 86400):
         out.append("tickets")
+    if cfg["jira_from"] and since("answers") > 900 and "answers" not in active() and answers.due():
+        out.append("answers")
     if working_hours(now) and not TEAMS_JOBS & set(active()):
         if since("teams") > 86400:
             out.append("teams")
@@ -179,6 +182,6 @@ def scheduler(stop: threading.Event):
                 for job in due(time.time(), watch):
                     if job == "poll":  # the daily read leaves unread chats alone, so the news is still waiting after it
                         watch.news = False
-                    start(job)
+                    start(job, answers.write if job == "answers" else None)  # by itself only what has news
         except Exception:
             log.exception("scheduler")

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { act, ago, api, useApi, useTab } from "../api";
 import type { PageProps } from "../App";
 import { HandoverSheet, State } from "./AgentsPage";
+import { JiraConnect, JiraReplies } from "./JiraReplies";
 
 type Issue = { id: number; key: string; title: string; status: string; type: string; priority: string; created?: string; agent?: { task: number | null; session: string; status: string; note: string; why: string } | null; assignee: string; project: string; url: string; updated: number;
   mine?: boolean; closed?: boolean; waiting?: { who: string; text: string; id: string } | null };
@@ -14,7 +15,7 @@ const MOST = 40; // one card holds about this many
 export function JiraPage({ overview, refresh }: PageProps) {
   const { data } = useApi<Issue[]>("/jira", 15000);
   const [status, setStatus] = useState<string[]>([]);
-  const [view, setView] = useTab(["mine", "waiting", "all"]);
+  const [view, setView] = useTab(["mine", "waiting", "all", "replies"]);
   const [give, setGive] = useState<Issue[]>([]);
   const from = String(overview?.settings.jira_from ?? ""), until = String(overview?.settings.jira_until ?? "");
   const range = async (change: { jira_from?: string; jira_until?: string }) => { await act(api("/settings", "PUT", change)); void refresh(); };
@@ -32,14 +33,15 @@ export function JiraPage({ overview, refresh }: PageProps) {
   const views: Record<string, Issue[]> = {
     mine: ranged.filter((i) => i.mine && !i.closed), waiting: ranged.filter((i) => i.waiting), all: ranged,
   };
-  const inView = views[view];
+  const inView = views[view] ?? [];
   const rows = inView.filter((i) => !status.length || status.includes(i.status));
   const work = rows.filter((i) => !i.closed && !i.agent?.session).slice(0, MOST); // not what an agent has already
   return (
     <>
-      <PageHeader title="Jira" description="Issues you have, raised or watch. Bobot reads them and never changes them." actions={data?.length ? read : undefined} />
+      <PageHeader title="Jira" description="Issues you have, raised or watch. Bobot posts a reply there only when you press Post." actions={data?.length ? read : undefined} />
+      {data?.length === 0 && <JiraConnect overview={overview} done={refresh} />}
       {data?.length === 0 ? (
-        <EmptyState icon={<SquareKanban />} title="No issues yet" action={read}>Connect Jira once: run “bobot connect jira” in a terminal. Your token stays in the Keychain.</EmptyState>
+        <EmptyState icon={<SquareKanban />} title="No issues yet" action={read}>Connect Jira once, then read your issues.</EmptyState>
       ) : (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-end gap-3">
@@ -54,11 +56,12 @@ export function JiraPage({ overview, refresh }: PageProps) {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl aria-label="Which issues" value={view} onValueChange={(v) => { setView(v); setStatus([]); }} options={[
-              { value: "mine", label: `Assigned to you (${views.mine.length})` }, { value: "waiting", label: `Mentions you (${views.waiting.length})` }, { value: "all", label: `All (${views.all.length})` }]} />
-            <FilterChip label="Status" value={status} onChange={setStatus} options={[...new Set(inView.map((i) => i.status))].map((s) => ({ value: s, label: s, badge: tone(s), count: inView.filter((i) => i.status === s).length }))} />
+              { value: "mine", label: `Assigned to you (${views.mine.length})` }, { value: "waiting", label: `Mentions you (${views.waiting.length})` }, { value: "all", label: `All (${views.all.length})` }, { value: "replies", label: `Replies to post (${overview?.answers ?? 0})` }]} />
+            {view !== "replies" && <FilterChip label="Status" value={status} onChange={setStatus} options={[...new Set(inView.map((i) => i.status))].map((s) => ({ value: s, label: s, badge: tone(s), count: inView.filter((i) => i.status === s).length }))} />}
           </div>
-          {data && !rows.length && <p className="text-sm text-muted-foreground">{view === "waiting" ? "No comment that mentions you is waiting for an answer." : "No issues here."}</p>}
-          <Table>
+          {view === "replies" && <JiraReplies overview={overview} refresh={refresh} />}
+          {view !== "replies" && data && !rows.length && <p className="text-sm text-muted-foreground">{view === "waiting" ? "No comment that mentions you is waiting for an answer." : "No issues here."}</p>}
+          {view !== "replies" && <Table>
             <TableHeader><TableRow><TableHead>Issue</TableHead><TableHead>Summary</TableHead><TableHead>Status</TableHead><TableHead>Agent</TableHead><TableHead>Assignee</TableHead><TableHead>Updated</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
             <TableBody>{rows.map((i) => (
               <TableRow key={i.id}>
@@ -82,7 +85,7 @@ export function JiraPage({ overview, refresh }: PageProps) {
                 <TableCell className="text-right"><Button variant="ghost" size="xs" onClick={() => setGive([i])}>Hand over</Button></TableCell>
               </TableRow>
             ))}</TableBody>
-          </Table>
+          </Table>}
         </div>
       )}
       <ConfirmDialog tone="primary" open={asking} onOpenChange={setAsking} title={`Let agents work on ${left} ${left === 1 ? "issue" : "issues"} without asking you?`}

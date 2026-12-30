@@ -8,7 +8,7 @@ export type Run = { id: number; job: string; status: "running" | "done" | "faile
 export type Settings = Record<string, string | number | boolean | string[] | number[]>;
 export type Stats = { items: number; entities: number; edges: number; groups: number; newest: number | null };
 export type Overview = {
-  blocked: number; me: string; sources: Record<Source, Stats>; folders: number; kept_private: number; messages: number;
+  blocked: number; answers: number; me: string; sources: Record<Source, Stats>; folders: number; kept_private: number; messages: number;
   drafts: Record<string, number>; chats: Record<string, number>; active: string[]; runs: Run[]; settings: Settings; working_hours: boolean; style: boolean;
 };
 export type Policy = "ignore" | "draft" | "auto";
@@ -89,6 +89,13 @@ export function useTab<T extends string>(tabs: readonly T[]): [T, (tab: string) 
   return [tab, (t) => { location.hash = t === tabs[0] ? `#/${page}` : `#/${page}/${t}`; }];
 }
 
+/** Text that is not sent yet. It is kept on this computer until it is, so leaving the page does not lose it. */
+export function useUnsent(name: string): [string, (text: string) => void] {
+  const key = `bobot-unsent-${name}`;
+  const [text, setText] = useState(() => localStorage.getItem(key) ?? "");
+  return [text, (t) => { setText(t); if (t) localStorage.setItem(key, t); else localStorage.removeItem(key); }];
+}
+
 /** What follows the page in the address: 315 in #/agents/315. */
 export function usePart(): string {
   const read = () => location.hash.split("/")[2] ?? "";
@@ -112,7 +119,7 @@ export async function act<T>(work: Promise<T>, done?: string): Promise<T | undef
 }
 
 export const JOB_NAME: Record<string, string> = {
-  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground", tickets: "Give issues to agents",
+  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground", tickets: "Give issues to agents", answers: "Write Jira replies",
 };
 export const jobName = (job: string) => JOB_NAME[job] ?? job.charAt(0).toUpperCase() + job.slice(1);
 

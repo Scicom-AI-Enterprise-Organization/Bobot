@@ -7,6 +7,7 @@ An agent that runs on your own computer, learns how you work and write, and draf
 - **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
 - **Shows who works for it:** a timeline of the agents, what each one does for Bobot, since when and for how long.
 - **Shows your work in numbers:** when you are active, who asks and answers the most, and how long your Jira issues take.
+- **Your rules:** what you always want goes on the Rules page, and every agent gets it with its work.
 - **You choose which issues it works on:** set from and until dates on the Jira page, then hand those issues to an agent in one step. Or let Bobot give each one to a free agent by itself: off until you turn it on, a few at a time, and only branches come out of it.
 - **You choose who it answers:** ignore, draft or automatic, for each chat.
 - **Works as a swarm:** a planner, several researchers side by side, a writer and a checker for every reply.
@@ -29,7 +30,7 @@ The dashboard uses the Scicom design system. That package is private, so it is n
 Then:
 
 1. Open Teams in Chrome and sign in.
-2. Connect Jira if you use it: `bobot connect jira`. The token goes to the Keychain, or on Linux to a file only you can read.
+2. Connect Jira if you use it, on the Jira page or with `bobot connect jira`. The token goes to the Keychain, or on Linux to a file only you can read.
 3. Press **Start the first read** on the Overview page.
 4. Look at **People and chats** and **Your style**, and correct what is wrong.
 5. Turn on **Autopilot** in Settings when you are happy with the drafts.
@@ -72,7 +73,7 @@ flowchart LR
 ## Good to know
 
 - Opening a chat in Teams marks it as read. The daily read leaves unread chats alone. The check for new messages opens unread chats only if you answer them.
-- **Jira** lists comments that mention you and that you have not answered. Bobot does not write in Jira.
+- **Jira** lists comments that mention you and that you have not answered. Bobot writes a reply for each issue in your dates, and posts it only when you press Post.
 - Bobot sees the chats Teams shows in the sidebar, and not channels.
 - Claude in Chrome hides text that looks like a cookie or a query string. It shows as `[hidden by the browser]`.
 - Reading and sending depend on how the Teams page is built. If Microsoft changes it, `bobot/browser/teams.js` is the file to fix. Until then Bobot stops with an error instead of guessing.

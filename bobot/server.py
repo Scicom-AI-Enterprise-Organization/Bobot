@@ -6,14 +6,15 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
-from . import agents, insights, jobs, learn, reply, settings, store, tickets
-from .ingest import teams
+from . import agents, answers, insights, jobs, learn, reply, rules, settings, store, tickets
+from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
 HOSTS = {"127.0.0.1", "localhost"}
@@ -47,6 +48,7 @@ async def only_the_dashboard(request: Request, call_next):
 
 @app.exception_handler(ValueError)
 @app.exception_handler(agents.AgentsError)
+@app.exception_handler(jira.JiraError)
 async def said_no(_, e):
     return JSONResponse({"detail": str(e)}, 400)
 
@@ -79,6 +81,7 @@ def overview():
         "messages": store.kb("teams").value("SELECT COUNT(*) FROM messages"),
         "drafts": {r["status"]: r["n"] for r in st.all("SELECT status,COUNT(*) n FROM drafts GROUP BY status")},
         "chats": {r["policy"]: r["n"] for r in st.all("SELECT policy,COUNT(*) n FROM chats GROUP BY policy")},
+        "answers": st.value("SELECT COUNT(*) FROM answers WHERE status IN ('waiting','failed','unsure')"),
         "blocked": st.value("SELECT COUNT(*) FROM work WHERE status='blocked'"),
         "active": jobs.active(), "runs": st.all("SELECT * FROM runs ORDER BY id DESC LIMIT 8"),
         "settings": settings.load(), "working_hours": jobs.working_hours(), "style": bool(st.note("style")),
@@ -134,6 +137,47 @@ def issues():
     work = tickets.progress()
     return [{**(m := json.loads(r["meta"])), "id": r["id"], "title": r["title"], "updated": r["mtime"], "agent": work.get(m.get("key"))}
             for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC LIMIT 1000")]
+
+
+@app.get("/api/jira/answers")
+def jira_answers():
+    return {"connected": jira.connected(), "issues": answers.listed()}
+
+
+class Post(BaseModel):
+    text: str
+    updated: float
+
+
+@app.post("/api/jira/answers/{key}/post")
+def post_answer(key: str, body: Post):
+    return answers.post(key, body.text, body.updated)
+
+
+@app.post("/api/jira/answers/{key}/again")
+def answer_again(key: str):
+    return {"run": jobs.start("answers", lambda p: answers.write(p, key=key))}
+
+
+@app.post("/api/jira/answers/{key}/{what}")
+def answer_aside(key: str, what: Literal["posted", "skipped"]):
+    answers.aside(key, what)
+    return {"ok": True}
+
+
+class Connect(BaseModel):
+    site: str
+    email: str
+    token: SecretStr
+
+
+@app.post("/api/jira/connect")
+def connect_jira(body: Connect):
+    """The person's own token goes to the Keychain. It is never logged or sent back."""
+    email = body.email.strip()
+    settings.save({"jira_site": body.site.strip().removeprefix("https://").split("/")[0], "jira_email": email, "jira_enabled": True})
+    jira.save_token(email, body.token.get_secret_value().strip())
+    return {"name": jira.whoami()}
 
 
 # People --------------------------------------------------------------------
@@ -400,6 +444,35 @@ def say_work(task: int, body: Say):
 def close_work(task: int):
     agents.close(task)
     _track()
+    return {"ok": True}
+
+
+# Rules ---------------------------------------------------------------------
+
+class Rule(BaseModel):
+    text: str
+    scope: str = "work"
+    active: bool = True
+
+
+@app.get("/api/rules")
+def get_rules():
+    return rules.listed()
+
+
+@app.post("/api/rules")
+def add_rule(body: Rule):
+    return {"id": rules.save(body.text, body.scope, body.active)}
+
+
+@app.put("/api/rules/{rule}")
+def change_rule(rule: int, body: Rule):
+    return {"id": rules.save(body.text, body.scope, body.active, rule)}
+
+
+@app.delete("/api/rules/{rule}")
+def remove_rule(rule: int):
+    rules.remove(rule)
     return {"ok": True}
 
 

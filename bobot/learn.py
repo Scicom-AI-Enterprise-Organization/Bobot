@@ -3,7 +3,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import engine, settings, store
+from . import engine, rules, settings, store
 from .ingest import local, teams
 
 TEXT, WORDS = {"type": "string"}, {"type": "array", "items": {"type": "string"}}
@@ -148,7 +148,8 @@ def learn_style(progress=lambda t: None, force: bool = False) -> dict | None:
 
 def style_text(alone: bool = False) -> str:
     """`alone`: for a reply nobody looks at first. It leaves out the examples, which quote other chats."""
-    s = store.state().note("style")
+    s, own = store.state().note("style"), rules.text("replies")
+    own = own and "\n" + own
     if not s:
-        return "Not learned yet. Write short, plain and friendly."
-    return json.dumps({k: v for k, v in s.items() if k not in ("from_messages", "learned", "edited", *(["examples"] if alone else []))}, ensure_ascii=False, indent=1)
+        return "Not learned yet. Write short, plain and friendly." + own
+    return json.dumps({k: v for k, v in s.items() if k not in ("from_messages", "learned", "edited", *(["examples"] if alone else []))}, ensure_ascii=False, indent=1) + own

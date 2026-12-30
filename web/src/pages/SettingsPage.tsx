@@ -79,7 +79,7 @@ export function SettingsPage({ refresh }: PageProps) {
       <Card>
         <CardHeader><CardTitle>Connections</CardTitle></CardHeader>
         <CardContent className="flex flex-col divide-y divide-border">
-          <SettingRow title="Jira" description={v.jira_site ? `${v.jira_email} on ${v.jira_site}` : "Run “bobot connect jira” in a terminal to connect."} control={flag("jira_enabled")} />
+          <SettingRow title="Jira" description={v.jira_site ? `${v.jira_email} on ${v.jira_site}` : "Connect it on the Jira page, under Replies to post."} control={flag("jira_enabled")} />
           <SettingRow title="agent-agent" description="Shows the coding agents on this computer and lets you hand work to them." control={flag("agents_enabled")} />
         </CardContent>
       </Card>

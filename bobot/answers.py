@@ -1,0 +1,112 @@
+"""Replies to Jira issues: Bobot writes them, the person reads and posts them. Nothing is posted without that click."""
+import json
+import time
+
+from . import engine, learn, settings, store, tickets
+from .ingest import jira
+from .learn import TEXT, obj
+
+ANSWERS = obj(answers={"type": "array", "items": obj(key=TEXT, stands=TEXT, needs_reply={"type": "boolean"}, text=TEXT)})
+WRITE = """You write Jira comments for one person, in their own style, for them to read and post. For each issue return:
+- stands: one plain sentence for the person on where the issue stands now and what is still open.
+- needs_reply: false when nobody there waits for news from the person, or when only a decision of the person helps.
+- text: the comment, one to three short sentences. Answer what the last comment asked, if it asked something.
+Say only what the issue or the agent's result says. A fix on a branch is not live: say that it is not deployed yet. Never say that something was tested, released or closed when that is not written.
+Say what is not fixed. No branch names, commit ids, file names, agents or tools: the readers are testers and managers. Do not promise a date."""
+MOST = 12
+
+
+def _issues() -> list[dict]:
+    """The person's open issues in the chosen dates, with what an agent did and the reply so far."""
+    cfg, work = settings.load(), tickets.progress()
+    if not cfg["jira_from"]:
+        return []
+    rows = {r["key"]: r for r in store.state().all("SELECT * FROM answers")}
+    out = []
+    for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC"):
+        m = json.loads(r["meta"])
+        day = (m.get("created") or "")[:10]
+        if not m.get("mine") or m.get("closed") or tickets.CLOSED.search(m["status"]) or day < cfg["jira_from"] or (cfg["jira_until"] and day > cfg["jira_until"]):
+            continue
+        out.append({"id": r["id"], "key": m["key"], "title": r["title"], "url": m["url"], "state": m["status"], "asked": m.get("waiting"), "work": work.get(m["key"]), "answer": rows.get(m["key"])})
+    return out
+
+
+def _news(i: dict) -> bool:
+    """Whether something happened that the reply does not know yet: an agent finished, or someone mentioned the person."""
+    a, w = i["answer"], i["work"] or {}
+    if a and a["status"] in ("posting", "unsure"):
+        return False
+    if w.get("status") in ("todo", "doing"):
+        return False  # its result comes soon
+    finished = w.get("status") == "done" and (not a or (w.get("ended") or 0) > a["updated"])
+    return finished or bool(i["asked"] and (not a or i["asked"]["id"] != a["comment"]))
+
+
+def due() -> bool:
+    return any(_news(i) for i in _issues())
+
+
+def save(key: str, text: str, stands: str, status: str = "waiting", comment: str = ""):
+    store.state().run("INSERT OR REPLACE INTO answers(key,text,stands,status,comment,url,why,updated) VALUES(?,?,?,?,?,'','',?)", key, text.strip(), stands.strip(), status, comment, time.time())
+
+
+def write(progress=lambda text: None, key: str = "", every: bool = False) -> dict:
+    """Write what is missing. For one issue when the person asks for it again."""
+    issues = [i for i in _issues() if (i["key"] == key if key else _news(i) or (every and not i["answer"]))][:MOST]
+    if not issues:
+        return {"written": 0}
+    progress(f"Writing {len(issues)} replies")
+    kb = store.kb("jira")
+    before = {i["key"]: (i["answer"] or {}).get("updated") for i in issues}
+    text = "\n\n".join(f"Issue {i['key']}\n" + engine.data("issue", (kb.text(i["id"]) or i["title"])[-5000:]) +
+                       (f"\nWhat the agent that worked on it says ({i['work']['status']}):\n" + engine.data("result", (i["work"]["note"] or i["work"]["why"])[:3500]) if i["work"] else "\nNo agent worked on it.") for i in issues)
+    out = engine.ask(f"How the person writes:\n{learn.style_text()}\n\n{text}", ANSWERS, WRITE, ())
+    got = {a["key"]: a for a in out["answers"]}
+    n = 0
+    for i in issues:
+        now = store.state().one("SELECT status,updated FROM answers WHERE key=?", i["key"])
+        if (now or {}).get("updated") != before[i["key"]]:
+            continue  # posted or put aside meanwhile
+        a = got.get(i["key"]) or {"text": "", "stands": "", "needs_reply": False}
+        wanted = bool(a["text"].strip()) and (a["needs_reply"] or bool(key))
+        save(i["key"], a["text"], a["stands"], "waiting" if wanted else "none", (i["asked"] or {}).get("id", ""))
+        n += wanted
+    return {"written": n}
+
+
+def listed() -> list[dict]:
+    """For the page: every issue in the dates and its reply."""
+    out = []
+    for i in _issues():
+        a, w = i.pop("answer"), i.pop("work")
+        out.append({**i, "work": w and {k: w[k] for k in ("task", "session", "status")}, "text": "", "stands": "", "status": "none", "why": "", "updated": 0, **({k: a[k] for k in ("text", "stands", "status", "why", "updated")} if a else {}), "posted": a["url"] if a else ""})
+    return out
+
+
+def post(key: str, text: str, updated: float) -> dict:
+    """The person pressed Post. Only once: it is taken before it goes out."""
+    st, text = store.state(), text.strip()
+    if not text:
+        raise ValueError("The reply is empty")
+    if not jira.connected():
+        raise jira.JiraError("Connect Jira first")
+    if not st.change("UPDATE answers SET status='posting', text=?, updated=? WHERE key=? AND updated=? AND status IN ('waiting','failed')", text, time.time(), key, updated):
+        raise ValueError("This reply changed meanwhile. Read it again")
+
+    def end(status, url="", why=""):
+        st.run("UPDATE answers SET status=?, url=?, why=?, updated=? WHERE key=?", status, url, why, time.time(), key)
+    try:
+        url = jira.comment(key, text)
+    except jira.JiraUnsure as e:
+        end("unsure", why=str(e)[:300])
+        raise
+    except Exception as e:
+        end("failed", why=str(e)[:300])
+        raise
+    end("posted", url)
+    return {"url": url}
+
+
+def aside(key: str, status: str):
+    store.state().run("UPDATE answers SET status=?, updated=? WHERE key=? AND status IN ('waiting','failed','unsure')", status, time.time(), key)

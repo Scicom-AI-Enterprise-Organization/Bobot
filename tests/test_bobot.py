@@ -903,7 +903,7 @@ def test_api_answers_only_the_dashboard(chat, monkeypatch):
     assert ok.patch("/api/chats/48:notes", json={"policy": "auto"}).status_code == 400
     assert ok.get("/api/kb/nope/graph").status_code == 404
     assert ok.get("/api/messages", params={"chat": "c1"}).json()[1]["text"] == "is the build green?"
-    for path in ("/api/drafts", "/api/kb/teams/groups", "/api/kb/teams/graph", "/api/folders", "/api/jira", "/api/style", "/api/runs", "/api/settings"):
+    for path in ("/api/drafts", "/api/kb/teams/groups", "/api/kb/teams/graph", "/api/folders", "/api/jira", "/api/jira/answers", "/api/rules", "/api/style", "/api/runs", "/api/settings"):
         assert ok.get(path).status_code == 200, path
 
 
@@ -942,3 +942,79 @@ def test_the_person_can_answer_an_agent(home, monkeypatch):
     assert len(ops) == 2
     agents.close(7)
     assert ops[-1] == ("task_update", {"id": "7", "status": "done"})
+
+
+def test_jira_replies_wait_for_the_person(desk, monkeypatch):
+    from bobot import agents, answers, engine, settings, store
+    from bobot.ingest import jira
+    said, posted = [], []
+    monkeypatch.setattr(engine, "ask", lambda prompt, *a, **k: said.append(prompt) or {"answers": [
+        {"key": "OPS-7", "stands": "Fixed, not live", "needs_reply": True, "text": "fixed, not deployed yet"}, {"key": "OPS-1", "stands": "You decide", "needs_reply": False, "text": ""}, {"key": "OPS-4", "stands": "x", "needs_reply": True, "text": "old"}]})
+    monkeypatch.setattr(jira, "connected", lambda: True)
+    agents.track()
+    store.state().run("UPDATE work SET note='fixed on a branch'")
+    assert answers.due() and answers.write() == {"written": 1}  # only 7 has news
+    assert "OPS-7" in said[0] and "fixed on a branch" in said[0] and "OPS-1" not in said[0] and not answers.due()
+    answers.write(every=True)
+    assert "OPS-1" in said[1] and "OPS-4" not in said[1] and "OPS-6" not in said[1]
+    rows = {r["key"]: r for r in answers.listed()}
+    assert rows["OPS-7"]["status"] == "waiting" and rows["OPS-1"]["status"] == "none" and rows["OPS-1"]["stands"] == "You decide" and "OPS-4" not in rows
+    assert not answers.write(every=True)["written"] and len(said) == 2  # nothing is missing: no model run
+    old = rows["OPS-7"]["updated"]
+
+    monkeypatch.setattr(jira, "comment", lambda k, t: posted.append((k, t)) or "https://a/1")
+    with pytest.raises(ValueError):
+        answers.post("OPS-7", "hi", old - 1)  # not the version that was shown
+    assert answers.post("OPS-7", " fixed ", old)["url"] and posted == [("OPS-7", "fixed")]
+    with pytest.raises(ValueError):
+        answers.post("OPS-7", "fixed", old)
+    assert len(posted) == 1 and not answers.due()
+
+    def maybe(k, t):
+        raise jira.JiraUnsure("no answer")
+    monkeypatch.setattr(jira, "comment", maybe)
+    answers.save("OPS-3", "x", "y")
+    seen = next(r for r in answers.listed() if r["key"] == "OPS-3")
+    with pytest.raises(jira.JiraUnsure):
+        answers.post("OPS-3", "x", seen["updated"])
+    seen = next(r for r in answers.listed() if r["key"] == "OPS-3")
+    assert seen["status"] == "unsure"
+    with pytest.raises(ValueError):
+        answers.post("OPS-3", "x", seen["updated"])  # never twice by itself
+    settings.save({"jira_from": ""})
+    assert answers.listed() == [] and not answers.due()
+
+
+def test_a_jira_comment_is_only_text(home, monkeypatch):
+    from bobot.ingest import jira
+    sent = []
+    monkeypatch.setattr(jira, "_get", lambda path, body=None, **q: sent.append((path, body)) or {"id": "5"})
+    assert jira.comment("OPS-1", "one\n\n*two*").endswith("/browse/OPS-1?focusedCommentId=5")
+    assert sent[0][0] == "/rest/api/3/issue/OPS-1/comment" and [p["content"][0]["text"] for p in sent[0][1]["body"]["content"]] == ["one", "*two*"]
+    with pytest.raises(jira.JiraError):
+        jira.comment("../myself", "x")
+
+
+def test_rules_reach_agents_and_replies(desk):
+    from bobot import agents, learn, rules, tickets
+    a = rules.save("Open a  pull request for team repos", "work")
+    rules.save("Never promise a date", "replies")
+    agents.hand_over("falcon", "Fix it", "x" * 5000)
+    note = desk.state["tasks"][-1]["note"]
+    assert note.startswith("The person's own rules") and "- Open a pull request for team repos" in note and "Never promise" not in note and len(note) < 4000 and "Handed over from Bobot." in note
+    assert "Never promise a date" in learn.style_text() and "pull request" not in learn.style_text(alone=True)
+    desk.plan = {"work": [{"keys": ["OPS-3", "OPS-2", "OPS-1"], "session": "hawk", "folder": ""}], "person": []}
+    tickets.give()
+    note = desk.state["tasks"][-1]["note"]
+    assert "pull request for team repos" in note and note.count("</issues>") == 1
+    rules.save("Open a pull request for team repos", "work", False, a)
+    assert rules.text("work") == ""
+    for text, scope in (("", "work"), ("x" * 501, "work"), ("x", "all")):
+        with pytest.raises(ValueError):
+            rules.save(text, scope)
+    for _ in range(2):
+        rules.save("y" * 500, "both")
+    with pytest.raises(ValueError, match="too much"):
+        rules.save("y" * 500, "both")
+    rules.remove(a)
+    assert a not in [r["id"] for r in rules.listed()]

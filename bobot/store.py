@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS handovers(id INTEGER PRIMARY KEY, task INTEGER, sessi
 CREATE TABLE IF NOT EXISTS work(task INTEGER PRIMARY KEY, session TEXT, title TEXT, status TEXT, note TEXT, given REAL, started REAL, ended REAL);
 CREATE TABLE IF NOT EXISTS news(id INTEGER PRIMARY KEY, task INTEGER, ts REAL, who TEXT, status TEXT, text TEXT);
 CREATE INDEX IF NOT EXISTS news_task ON news(task);
+CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY, text TEXT, scope TEXT, active INTEGER DEFAULT 1, created REAL);
+CREATE TABLE IF NOT EXISTS answers(key TEXT PRIMARY KEY, text TEXT, stands TEXT, status TEXT, comment TEXT, url TEXT, why TEXT, updated REAL);
 CREATE TABLE IF NOT EXISTS tickets(key TEXT PRIMARY KEY, task INTEGER, why TEXT DEFAULT '', created REAL);
 CREATE TABLE IF NOT EXISTS notes(key TEXT PRIMARY KEY, value TEXT, updated REAL);
 """
@@ -84,6 +86,11 @@ class DB:
     def run(self, sql, *args) -> int:
         with self.lock:
             return self.con.execute(sql, args).lastrowid
+
+    def change(self, sql, *args) -> int:
+        """How many rows it changed."""
+        with self.lock:
+            return self.con.execute(sql, args).rowcount
 
     def batch(self):
         return _Batch(self)

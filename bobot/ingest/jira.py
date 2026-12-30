@@ -1,4 +1,5 @@
-"""Reads the person's own Jira issues with Jira's REST API. Read-only.
+"""Reads the person's own Jira issues with Jira's REST API. The one thing it writes is a comment
+the person has read and posted.
 
 The API token is kept in the macOS Keychain (elsewhere in a file only the person can read),
 never in the settings, the knowledge base or anything Claude sees.
@@ -23,6 +24,10 @@ class JiraError(RuntimeError):
     pass
 
 
+class JiraUnsure(JiraError):
+    """The comment may have been posted."""
+
+
 def save_token(email: str, token: str):
     if not re.fullmatch(r"[\w=+/.~-]{8,}", token) or not re.fullmatch(r"[^\s\"'\\]+@[^\s\"'\\]+", email):
         raise ValueError("That does not look like an email address and an API token")
@@ -43,20 +48,39 @@ def token_for(email: str) -> str:
     return path.read_text().strip() if path.exists() else ""
 
 
-def _get(path: str, **query) -> dict:
+def connected() -> bool:
+    cfg = settings.load()
+    return bool(cfg["jira_site"] and cfg["jira_email"] and token_for(cfg["jira_email"]))
+
+
+def _get(path: str, _body: dict | None = None, **query) -> dict:
     cfg = settings.load()
     token = token_for(cfg["jira_email"]) if cfg["jira_site"] and cfg["jira_email"] else ""
     if not token:
-        raise JiraError("Jira is not connected. Run: bobot connect jira")
-    req = urllib.request.Request(f"https://{cfg['jira_site']}{path}?{urllib.parse.urlencode(query)}", headers={
+        raise JiraError("Jira is not connected. Connect it on the Jira page, under Replies")
+    req = urllib.request.Request(f"https://{cfg['jira_site']}{path}?{urllib.parse.urlencode(query)}", json.dumps(_body).encode() if _body else None, {
+        "Content-Type": "application/json",
         "Accept": "application/json", "Authorization": "Basic " + base64.b64encode(f"{cfg['jira_email']}:{token}".encode()).decode()})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
-        raise JiraError("Jira refused the email or token. Run: bobot connect jira" if e.code in (401, 403) else f"Jira answered {e.code}") from None
-    except (urllib.error.URLError, OSError) as e:
+        if _body and e.code >= 500:
+            raise JiraUnsure(f"Jira answered {e.code}: look at the issue before you post again") from None
+        raise JiraError("Jira refused the email or token. Connect again on the Jira page, under Replies" if e.code == 401 else "Jira does not allow this for your account" if e.code == 403 else f"Jira answered {e.code}") from None
+    except urllib.error.URLError as e:
         raise JiraError(f"Could not reach Jira: {e}") from None
+    except (OSError, ValueError) as e:
+        raise (JiraUnsure if _body else JiraError)(f"Jira did not finish its answer: {e}") from None
+
+
+def comment(key: str, text: str) -> str:
+    """Post a comment and return its address."""
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]+-\d+", key):
+        raise JiraError("That is not an issue key")
+    lines = [{"type": "paragraph", "content": [{"type": "text", "text": line}]} for line in text.splitlines() if line.strip()]
+    out = _get(f"/rest/api/3/issue/{key}/comment", {"body": {"type": "doc", "version": 1, "content": lines}})
+    return f"https://{settings.load()['jira_site']}/browse/{key}?focusedCommentId={out.get('id', '')}"
 
 
 def whoami() -> str:
