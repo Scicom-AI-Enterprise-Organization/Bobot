@@ -19,7 +19,7 @@ export type Chat = {
 export type Message = { chat: string; ts: number; who: string; me: number; text: string; re: string };
 export type Lookup = { question: string; source: string; answer: string; sure: boolean; facts: { fact: string; ref: string }[] };
 export type Draft = {
-  id: number; chat: string; title: string; kind: string; status: string; text: string; original: string; confidence: number; why: string; updated: number; last: Message[];
+  id: number; chat: string; title: string; kind: string; status: string; text: string; original: string; handed: boolean; confidence: number; why: string; updated: number; last: Message[];
   trace: { sources?: string[]; plan?: { reason: string }; found?: Lookup[]; problems?: string[]; handover?: { session: string; title: string; note: string } | null };
 };
 export type Agent = { name: string; num: number; agent: string; status: string; folder: string; model: string; goal: string };
@@ -87,7 +87,7 @@ export async function act<T>(work: Promise<T>, done?: string): Promise<T | undef
 }
 
 export const JOB_NAME: Record<string, string> = {
-  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground",
+  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground", tickets: "Give issues to agents",
 };
 export const jobName = (job: string) => JOB_NAME[job] ?? job.charAt(0).toUpperCase() + job.slice(1);
 

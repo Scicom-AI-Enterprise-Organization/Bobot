@@ -7,7 +7,7 @@ An agent that runs on your own computer, learns how you work and write, and draf
 - **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
 - **Shows who works for it:** a timeline of the agents, what each one does for Bobot, since when and for how long.
 - **Shows your work in numbers:** when you are active, who asks and answers the most, and how long your Jira issues take.
-- **You choose which issues it works on:** set from and until dates on the Jira page, then hand those issues to an agent in one step.
+- **You choose which issues it works on:** set from and until dates on the Jira page, then hand those issues to an agent in one step. Or let Bobot give each one to a free agent by itself: off until you turn it on, a few at a time, and only branches come out of it.
 - **You choose who it answers:** ignore, draft or automatic, for each chat.
 - **Works as a swarm:** a planner, several researchers side by side, a writer and a checker for every reply.
 - **Thinks with Claude Code or Codex**, with your own sign-in. It starts with Claude Opus; change the engine or model in Settings. Chrome is always driven by Claude.
@@ -99,6 +99,7 @@ flowchart LR
 | `bobot/browser/` | The script that runs in the Teams page, and the hook that guards the browser |
 | `bobot/learn.py`, `bobot/reply.py` | Learning and the reply swarm |
 | `bobot/engine.py`, `bobot/kb_mcp.py` | Locked-down Claude and Codex runs, and the search tools they get |
+| `bobot/tickets.py` | Gives issues to agents by itself |
 | `bobot/insights.py` | The numbers on the Insights page |
 | `bobot/agents.py` | agent-agent |
 | `bobot/jobs.py`, `bobot/server.py` | The scheduler and the dashboard's API |

@@ -1,5 +1,5 @@
 import {
-  Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, ConfirmDialog, EmptyState, Label, PageHeader,
+  Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, EmptyState, Label, PageHeader,
   SegmentedControl, Textarea,
 } from "@aies-application/scicom-design-system/components";
 import { Bot, Inbox, TriangleAlert } from "lucide-react";
@@ -9,7 +9,7 @@ import type { PageProps } from "../App";
 
 const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", string]> = {
   waiting: ["warn", "Waiting for you"], sending: ["info", "Sending"], sent: ["good", "Sent"], failed: ["bad", "Not sent"], unsure: ["bad", "Check the chat"],
-  discarded: ["default", "Put aside"], checked: ["default", "May have been sent"], skipped: ["default", "No reply needed"], replaced: ["default", "Replaced"],
+  discarded: ["default", "Put aside"], checked: ["default", "May have been sent"], skipped: ["default", "No reply needed"], replaced: ["default", "Replaced"], answered: ["good", "You replied"],
 };
 
 export function RepliesPage({ overview, refresh }: PageProps) {
@@ -54,7 +54,7 @@ function HowAutomatic({ overview }: { overview: NonNullable<PageProps["overview"
 
 function DraftCard({ d, changed }: { d: Draft; changed: () => void }) {
   const [text, setText] = useState<string | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [handing, setHanding] = useState(false);
   const shown = text ?? d.text;
   const open = d.status === "waiting" || d.status === "failed";
   const [variant, word] = STATUS[d.status] ?? (["default", d.status] as const);
@@ -103,24 +103,26 @@ function DraftCard({ d, changed }: { d: Draft; changed: () => void }) {
           </details>
         )}
         {offer && open && (
-          <Alert><AlertTitle>{offer.session} could do this work</AlertTitle>
+          <Alert><AlertTitle>{d.handed ? `${offer.session} has this work` : `${offer.session} could do this work`}</AlertTitle>
             <AlertDescription>
               <p className="font-medium">{offer.title}</p><p className="whitespace-pre-wrap">{offer.note}</p>
-              <Button className="mt-2" size="sm" variant="outline" onClick={() => setAsking(true)}>Hand over to {offer.session}</Button>
+              {d.handed ? <a className="text-primary-text hover:underline" href="#/agents">See how it goes</a> : (
+                <Button className="mt-2" size="sm" variant="outline" disabled={handing} onClick={async () => {
+                  setHanding(true);
+                  await act(api("/agents/handover", "POST", { ...offer, chat: d.chat }), `Handed over to ${offer.session}`);
+                  setHanding(false); changed();
+                }}>Hand over to {offer.session}</Button>
+              )}
             </AlertDescription></Alert>
         )}
       </CardContent>
       {(open || d.status === "unsure") && (
         <CardFooter className="justify-end gap-2">
+          <Button variant="ghost" onClick={async () => { await act(api(`/drafts/${d.id}/answered`, "POST"), "Marked as answered by you"); changed(); }}>I replied already</Button>
           <Button variant="ghost" onClick={async () => { await act(api(`/drafts/${d.id}/discard`, "POST"), "Put aside"); changed(); }}>Put aside</Button>
           {open && <Button variant="outline" onClick={async () => { await act(api("/drafts", "POST", { chat: d.chat }), "Writing a new draft"); setText(null); changed(); }}>Draft again</Button>}
           {open && <Button disabled={!shown.trim()} onClick={async () => { await act(api(`/drafts/${d.id}/send`, "POST", { text: shown, updated: d.updated }), "Sending in Teams"); setText(null); changed(); }}>Send</Button>}
         </CardFooter>
-      )}
-      {offer && (
-        <ConfirmDialog tone="primary" open={asking} onOpenChange={setAsking} title={`Hand this to ${offer.session}?`}
-          description="That agent can run commands and change files in its folder. The request came from a chat message, so read the note first."
-          confirmLabel="Hand over" onConfirm={async () => { await act(api("/agents/handover", "POST", { ...offer, chat: d.chat }), "Handed over"); }} />
       )}
     </Card>
   );

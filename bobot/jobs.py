@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import agents, engine, learn, reply, settings, store
+from . import agents, engine, learn, reply, settings, store, tickets
 from .ingest import jira, local, teams
 
 log = logging.getLogger("bobot")
@@ -72,9 +72,9 @@ def _style(p):
     return {"learned": bool(learn.learn_style(p, force=True))}
 
 
-JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style}
+JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style, "tickets": tickets.give}
 TEAMS_JOBS = {"first", "teams", "poll"}
-NEEDS = {"first": ("jira", "local", "teams"), "local": ("local",), "teams": ("teams",), "jira": ("jira",), "poll": ("teams",), "style": ("style",)}
+NEEDS = {"first": ("jira", "local", "teams"), "local": ("local",), "teams": ("teams",), "jira": ("jira",), "poll": ("teams",), "style": ("style",), "tickets": ("tickets",)}
 
 
 def start(job: str, work=None) -> int:
@@ -150,6 +150,8 @@ def due(now: float, watch: Watch | None = None) -> list[str]:
         out.append("local")
     if cfg["jira_enabled"] and since("jira") > cfg["jira_minutes"] * 60:
         out.append("jira")
+    if cfg["jira_auto"] and cfg["agents_enabled"] and since("tickets") > 300 and "tickets" not in active() and tickets.wanted(since("tickets") > 3600):
+        out.append("tickets")
     if working_hours(now) and not TEAMS_JOBS & set(active()):
         if since("teams") > 86400:
             out.append("teams")

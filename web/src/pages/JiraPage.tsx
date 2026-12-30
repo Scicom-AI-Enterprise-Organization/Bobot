@@ -1,11 +1,11 @@
-import { Badge, Button, EmptyState, FilterChip, Input, Label, PageHeader, SegmentedControl, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@aies-application/scicom-design-system/components";
+import { Badge, Button, ConfirmDialog, EmptyState, FilterChip, Input, Label, PageHeader, SegmentedControl, SettingRow, Switch, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@aies-application/scicom-design-system/components";
 import { SquareKanban } from "lucide-react";
 import { useState } from "react";
 import { act, ago, api, useApi } from "../api";
 import type { PageProps } from "../App";
-import { HandoverSheet } from "./AgentsPage";
+import { HandoverSheet, State } from "./AgentsPage";
 
-type Issue = { id: number; key: string; title: string; status: string; type: string; priority: string; created?: string; assignee: string; project: string; url: string; updated: number;
+type Issue = { id: number; key: string; title: string; status: string; type: string; priority: string; created?: string; agent?: { session: string; status: string; note: string; why: string } | null; assignee: string; project: string; url: string; updated: number;
   mine?: boolean; closed?: boolean; waiting?: { who: string; text: string; id: string } | null };
 const tone = (s: string) => (/done|closed|resolved/i.test(s) ? "good" : /progress|review|analysis/i.test(s) ? "info" : /pending|wait|block|hold/i.test(s) ? "warn" : "default");
 
@@ -19,13 +19,22 @@ export function JiraPage({ overview, refresh }: PageProps) {
   const from = String(overview?.settings.jira_from ?? ""), until = String(overview?.settings.jira_until ?? "");
   const range = async (change: { jira_from?: string; jira_until?: string }) => { await act(api("/settings", "PUT", change)); void refresh(); };
   const ranged = (data ?? []).filter((i) => (!from || (i.created ?? "").slice(0, 10) >= from) && (!until || (!!i.created && i.created.slice(0, 10) <= until)));
+  const auto = !!overview?.settings.jira_auto, most = Number(overview?.settings.jira_auto_at_once ?? 3);
+  const [asking, setAsking] = useState(false);
+  const turn = async (on: boolean) => {
+    if (await act(api("/settings", "PUT", { jira_auto: on }), on ? "Agents start on your issues" : "Agents get no new issues") && on && overview?.settings.autopilot) void act(api("/run/tickets", "POST"));
+    void refresh();
+  };
+  const left = ranged.filter((i) => i.mine && !i.closed && !i.agent && !/reject|cancel|declin|duplicate|won.?t/i.test(i.status)).length;
+  const state = !from ? "Choose a from date first." : auto && !overview?.settings.autopilot ? "Autopilot is off, so nothing starts. Turn it on in Settings."
+    : `${left} ${left === 1 ? "issue" : "issues"} in these dates ${left === 1 ? "has" : "have"} no agent yet. Each goes to a free agent that fits, at most ${most} at a time. What needs a decision is marked for you.`;
   const read = <Button size="sm" variant={data?.length ? "outline" : undefined} disabled={overview?.active.includes("jira")} onClick={() => act(api("/run/jira", "POST"), "Reading Jira")}>Read Jira</Button>;
   const views: Record<string, Issue[]> = {
     mine: ranged.filter((i) => i.mine && !i.closed), waiting: ranged.filter((i) => i.waiting), all: ranged,
   };
   const inView = views[view];
   const rows = inView.filter((i) => !status.length || status.includes(i.status));
-  const work = rows.filter((i) => !i.closed).slice(0, MOST);
+  const work = rows.filter((i) => !i.closed && !i.agent?.session).slice(0, MOST); // not what an agent has already
   return (
     <>
       <PageHeader title="Jira" description="Issues you have, raised or watch. Bobot reads them and never changes them." actions={data?.length ? read : undefined} />
@@ -39,6 +48,10 @@ export function JiraPage({ overview, refresh }: PageProps) {
             {(from || until) && <Button variant="ghost" onClick={() => range({ jira_from: "", jira_until: "" })}>Any date</Button>}
             {work.length > 1 && <Button className="ml-auto" onClick={() => setGive(work)}>{work.length === MOST ? `Hand over the newest ${MOST}` : `Hand over these ${work.length}`}</Button>}
           </div>
+          <div className="border border-border bg-card">
+            <SettingRow title="Let agents do these by themselves" description={state}
+              control={<Switch checked={auto} disabled={!from && !auto} onCheckedChange={(on) => (on ? setAsking(true) : void turn(false))} aria-label="Let agents do these by themselves" />} />
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl aria-label="Which issues" value={view} onValueChange={(v) => { setView(v); setStatus([]); }} options={[
               { value: "mine", label: `Assigned to you (${views.mine.length})` }, { value: "waiting", label: `Mentions you (${views.waiting.length})` }, { value: "all", label: `All (${views.all.length})` }]} />
@@ -46,7 +59,7 @@ export function JiraPage({ overview, refresh }: PageProps) {
           </div>
           {data && !rows.length && <p className="text-sm text-muted-foreground">{view === "waiting" ? "No comment that mentions you is waiting for an answer." : "No issues here."}</p>}
           <Table>
-            <TableHeader><TableRow><TableHead>Issue</TableHead><TableHead>Summary</TableHead><TableHead>Status</TableHead><TableHead>Assignee</TableHead><TableHead>Updated</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Issue</TableHead><TableHead>Summary</TableHead><TableHead>Status</TableHead><TableHead>Agent</TableHead><TableHead>Assignee</TableHead><TableHead>Updated</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
             <TableBody>{rows.map((i) => (
               <TableRow key={i.id}>
                 <TableCell className="font-mono"><a className="text-primary-text hover:underline" href={i.url} target="_blank" rel="noreferrer">{i.key}</a></TableCell>
@@ -59,6 +72,9 @@ export function JiraPage({ overview, refresh }: PageProps) {
                   )}
                 </TableCell>
                 <TableCell><Badge variant={tone(i.status)} dot>{i.status}</Badge></TableCell>
+                <TableCell className="max-w-72">
+                  {i.agent && <><State s={i.agent.status} /><div className="mt-1 truncate text-xs text-muted-foreground" title={i.agent.note || i.agent.why}>{i.agent.session || i.agent.why}</div></>}
+                </TableCell>
                 <TableCell>{i.assignee || "Nobody"}</TableCell>
                 <TableCell>{ago(i.updated)}</TableCell>
                 <TableCell className="text-right"><Button variant="ghost" size="xs" onClick={() => setGive([i])}>Hand over</Button></TableCell>
@@ -67,6 +83,9 @@ export function JiraPage({ overview, refresh }: PageProps) {
           </Table>
         </div>
       )}
+      <ConfirmDialog tone="primary" open={asking} onOpenChange={setAsking} title={`Let agents work on ${left} ${left === 1 ? "issue" : "issues"} without asking you?`}
+        description="New issues in these dates are included. The agents run commands and change files on this computer. They are told to push only a new branch, and not to merge, deploy or comment in Jira. That is an instruction, not a lock, and other people write the issues."
+        confirmLabel="Let agents start" onConfirm={() => turn(true)} />
       {give.length > 0 && <HandoverSheet onClose={() => setGive([])} title={give.length === 1 ? give[0].title : `Solve ${give.length} Jira issues`}
         note={give.length === 1 ? `Jira issue ${give[0].key}: ${give[0].url}`
           : `Solve these Jira issues, newest first. Check first which are done already. Work on a new branch, and do not merge, deploy or comment in Jira. Say in the result what you did for each.\nThey are at ${give[0].url.replace(give[0].key, "")}\n${give.map((i) => `${i.key} ${i.title.slice(i.key.length + 1, i.key.length + 66)}`).join("\n")}`} />}

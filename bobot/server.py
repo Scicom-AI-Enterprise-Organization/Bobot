@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, insights, jobs, learn, reply, settings, store
+from . import agents, insights, jobs, learn, reply, settings, store, tickets
 from .ingest import teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -130,7 +130,8 @@ def folders(parent: str = ""):
 
 @app.get("/api/jira")
 def issues():
-    return [{**json.loads(r["meta"]), "id": r["id"], "title": r["title"], "updated": r["mtime"]}
+    work = tickets.progress()
+    return [{**(m := json.loads(r["meta"])), "id": r["id"], "title": r["title"], "updated": r["mtime"], "agent": work.get(m.get("key"))}
             for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC LIMIT 1000")]
 
 
@@ -197,7 +198,7 @@ def messages(chat: str, limit: int = 40):
 
 @app.get("/api/drafts")
 def drafts(status: str = "waiting"):
-    wanted = {"waiting": "('waiting','failed','unsure','sending')", "sent": "('sent')", "aside": "('discarded','checked','skipped','replaced')"}.get(status)
+    wanted = {"waiting": "('waiting','failed','unsure','sending')", "sent": "('sent')", "aside": "('discarded','checked','skipped','replaced','answered')"}.get(status)
     if not wanted:
         raise HTTPException(400, "status must be waiting, sent or aside")
     rows = store.state().all(f"SELECT d.*, c.title, c.kind, c.policy, c.use_local FROM drafts d JOIN chats c ON c.id=d.chat "
@@ -205,6 +206,8 @@ def drafts(status: str = "waiting"):
     for r in rows:
         r["trace"] = json.loads(r["trace"])
         r["last"] = teams.recent(r["chat"], 6)
+        offer = r["trace"].get("handover")
+        r["handed"] = bool(offer) and bool(store.state().one("SELECT 1 FROM handovers WHERE chat=? AND title=?", r["chat"], agents.short(offer["title"])))
     return rows
 
 
@@ -243,6 +246,13 @@ def send_draft(draft_id: int, body: Approved):
 def discard_draft(draft_id: int):
     # 'checked' remembers that it may have gone out, so these messages are never answered twice
     store.state().run("UPDATE drafts SET status=CASE status WHEN 'unsure' THEN 'checked' ELSE 'discarded' END, updated=? WHERE id=? AND status IN ('waiting','failed','unsure')", time.time(), draft_id)
+    return {"ok": True}
+
+
+@app.post("/api/drafts/{draft_id}/answered")
+def answered_draft(draft_id: int):
+    """The person answered in Teams themselves."""
+    store.state().run("UPDATE drafts SET status='answered', updated=? WHERE id=? AND status IN ('waiting','failed','unsure')", time.time(), draft_id)
     return {"ok": True}
 
 

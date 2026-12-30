@@ -46,6 +46,8 @@ DEFAULTS = {
     "jira_minutes": 60,
     "jira_from": "",   # work only on issues raised from this day, such as 2026-12-01
     "jira_until": "",  # until this day
+    "jira_auto": False,  # give those issues to coding agents without asking
+    "jira_auto_at_once": 3,
     "agents_enabled": True,
     "agents_url": "http://127.0.0.1:7717",
     # Nothing runs by itself until the person has turned it on
@@ -53,7 +55,7 @@ DEFAULTS = {
 }
 LIMITS = {"swarm_size": (1, 6), "parallel": (1, 6), "teams_poll_minutes": (3, 240), "teams_history": (10, 400),
           "work_start": (0, 23), "work_end": (1, 24), "local_scan_minutes": (10, 1440), "max_projects": (5, 500),
-          "jira_minutes": (10, 1440), "min_confidence": (0.5, 1.0)}
+          "jira_minutes": (10, 1440), "jira_auto_at_once": (1, 8), "min_confidence": (0.5, 1.0)}
 CHOICES = {"engine": ("claude", "codex"), "model": MODELS, "browser_model": ("", *MODELS), "reply_mode": ("off", "draft", "auto")}
 _lock = threading.Lock()
 

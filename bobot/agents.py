@@ -47,15 +47,19 @@ def sessions() -> list[dict]:
     return out
 
 
+def short(title: str) -> str:
+    return " ".join(title.split())[:190]
+
+
 def hand_over(session: str, title: str, note: str, chat: str = "", origin: str = "you") -> dict:
     if session not in {s["name"] for s in sessions()}:
         raise AgentsError(f"{session} is not running now")
-    title = " ".join(title.split())[:190]
+    title = short(title)
     if not title:
         raise AgentsError("Say what the work is")
     before = {t["id"] for t in _call("/api/state").get("tasks") or []}
     _op("task_add", title=title, assign=session,
-        note=(note.strip() + "\n\nHanded over from Bobot. When done, put the result in this card's note: Bobot reads it from there.")[:3900])
+        note=note.strip()[:3750] + "\n\nHanded over from Bobot. When done, put the result in this card's note: Bobot reads it from there.")
     new = [t["id"] for t in _call("/api/state").get("tasks") or [] if t["id"] not in before and t["title"] == title]
     task = max(new, default=None)
     hid = store.state().run("INSERT INTO handovers(task,session,title,note,chat,origin,created) VALUES(?,?,?,?,?,?,?)",

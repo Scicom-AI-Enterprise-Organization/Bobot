@@ -151,6 +151,9 @@ def save_messages(chunk: dict, read: bool = True) -> int:
         start = int(time.mktime(time.strptime(day, "%Y-%m-%d")) * 1000)
         rows = kb.all("SELECT * FROM messages WHERE chat=? AND ts>=? AND ts<? ORDER BY ts", chunk["id"], start, start + 86_400_000)
         kb.put(f"teams:{chunk['id']}/{day}", "conversation", f"{chat['title']}, {day}", render(rows), chunk["id"], rows[-1]["ts"] / 1000, len(rows), str(rows[-1]["ts"]))
+    # The person wrote there after a draft was made: they answered it themselves
+    mine = kb.value("SELECT MAX(ts) FROM messages WHERE chat=? AND me=1", chunk["id"]) or 0
+    store.state().run("UPDATE drafts SET status='answered', updated=? WHERE chat=? AND status IN ('waiting','failed') AND trigger_ts<?", time.time(), chunk["id"], mine)
     if read and chunk.get("messages"):
         store.state().run("UPDATE chats SET last_ts=MAX(last_ts,?) WHERE id=?", max(m["ts"] for m in chunk["messages"]), chunk["id"])
     return new
@@ -231,11 +234,13 @@ def sync(progress=lambda text: None, only: list[str] | None = None) -> dict:
 
 
 def poll() -> dict:
-    """Look for unread chats Bobot may answer, and read only those."""
+    """Look for unread chats Bobot may answer, and read only those, and the chats where a draft waits: the person may have answered."""
     st, cfg = store.state(), settings.load()
-    unread = [c for c in refresh_list() if c["unread"]]
+    listed = refresh_list()
+    unread = [c for c in listed if c["unread"]]
+    drafted = {r["chat"] for r in st.all("SELECT chat FROM drafts WHERE status IN ('waiting','failed')")}
     jobs = []
-    for c in unread:
+    for c in unread + [c for c in listed if not c["unread"] and c["id"] in drafted]:
         row = st.one("SELECT policy,last_ts FROM chats WHERE id=?", c["id"])
         if row and row["policy"] in ("draft", "auto"):
             jobs.append([c["id"], cfg["teams_history"], row["last_ts"]])
