@@ -15,31 +15,31 @@ export function PeoplePage({ overview }: PageProps) {
   const [policy, setPolicy] = useState<string[]>([]);
   const [kind, setKind] = useState<string[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
-  const change = async (c: Chat, body: Partial<Record<string, unknown>>, done?: string) => { await act(api(`/chats/${encodeURIComponent(c.id)}`, "PATCH", body), done); void reload(); };
+  const change = async (c: Chat, body: Partial<Record<string, unknown>>) => { await act(api(`/chats/${encodeURIComponent(c.id)}`, "PATCH", body)); void reload(); };
   const rows = (data ?? []).filter((c) => (!policy.length || policy.includes(c.policy)) && (!kind.length || kind.includes(c.kind)));
   const count = (f: (c: Chat) => boolean) => (data ?? []).filter(f).length;
   const open = data?.find((c) => c.id === openId);
   const [asking, setAsking] = useState<Chat[]>([]); // the chats shown in the question: only those change
   const answered = (data ?? []).filter((c) => c.policy !== "ignore" && c.kind !== "bot" && c.kind !== "channel");
   const toDraft = (data ?? []).filter((c) => c.policy === "auto"), toAuto = answered.filter((c) => c.policy === "draft");
-  const all = async (policy: Policy, done: string) => { await act(api("/chats/policy", "POST", { policy, chats: asking.map((c) => c.id) }), done); void reload(); };
+  const all = async (policy: Policy) => { await act(api("/chats/policy", "POST", { policy, chats: asking.map((c) => c.id) })); void reload(); };
   const autoOff = overview && overview.settings.reply_mode !== "auto" && count((c) => c.policy === "auto") > 0;
   return (
     <>
       <PageHeader title="People and chats" description="Who Bobot answers and who it ignores. It suggests a choice for each chat. Yours always wins."
         actions={answered.length > 0 && <>
-          {toDraft.length > 0 && <Button variant="outline" onClick={() => all("draft", "All chats: draft for me")}>Draft for me in all</Button>}
+          {toDraft.length > 0 && <Button variant="outline" onClick={() => all("draft")}>Draft for me in all</Button>}
           {toAuto.length > 0 && <Button onClick={() => setAsking(toAuto)}>Reply automatically in all</Button>}
         </>} />
       <ConfirmDialog tone="primary" open={asking.length > 0} onOpenChange={(o) => { if (!o) setAsking([]); }} title={`Reply automatically in ${asking.length} more ${asking.length === 1 ? "chat" : "chats"}?`}
         description={`${asking.map((c) => c.title).join(", ")}. Replies go out under your name when every check passes, and people are not told that Bobot wrote them. Ignored chats stay ignored.`}
-        confirmLabel="Reply automatically in all" onConfirm={() => all("auto", "All chats: reply automatically")} />
+        confirmLabel="Reply automatically in all" onConfirm={() => all("auto")} />
       {autoOff && (
         <Alert><Info /><AlertTitle>Automatic replies are off for everyone</AlertTitle>
           <AlertDescription>Chats set to automatic get a draft until you turn on automatic replies in Settings.</AlertDescription></Alert>
       )}
       {data?.length === 0 ? (
-        <EmptyState icon={<Users />} title="No chats yet" action={<Button size="sm" onClick={() => act(api("/run/teams", "POST"), "Reading Teams")}>Read Teams</Button>}>Bobot lists your chats after it reads Teams.</EmptyState>
+        <EmptyState icon={<Users />} title="No chats yet" action={<Button size="sm" onClick={() => act(api("/run/teams", "POST"))}>Read Teams</Button>}>Bobot lists your chats after it reads Teams.</EmptyState>
       ) : (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap gap-2">
@@ -55,7 +55,7 @@ export function PeoplePage({ overview }: PageProps) {
                   <TableCell><button type="button" className="text-left" onClick={() => setOpenId(c.id)}><Person name={c.title} /></button></TableCell>
                   <TableCell>{KIND[c.kind] ?? c.kind}</TableCell>
                   <TableCell>
-                    <Select value={c.policy} onValueChange={(v) => change(c, { policy: v }, `${c.title}: ${POLICY[v as Policy].toLowerCase()}`)}>
+                    <Select value={c.policy} onValueChange={(v) => change(c, { policy: v })}>
                       <SelectTrigger size="sm" className="w-48" aria-label={`What Bobot does with ${c.title}`}><SelectValue /></SelectTrigger>
                       <SelectContent>{(Object.keys(POLICY) as Policy[]).map((p) => <SelectItem key={p} value={p}>{POLICY[p]}</SelectItem>)}</SelectContent>
                     </Select>
@@ -76,7 +76,7 @@ export function PeoplePage({ overview }: PageProps) {
   );
 }
 
-function ChatSheet({ c, change }: { c: Chat; change: (c: Chat, body: Partial<Record<string, unknown>>, done?: string) => Promise<void> }) {
+function ChatSheet({ c, change }: { c: Chat; change: (c: Chat, body: Partial<Record<string, unknown>>) => Promise<void> }) {
   const { data } = useApi<Message[]>(`/messages?chat=${encodeURIComponent(c.id)}&limit=30`);
   const [relationship, setRelationship] = useState(c.relationship);
   const [tone, setTone] = useState(c.tone);
@@ -92,8 +92,8 @@ function ChatSheet({ c, change }: { c: Chat; change: (c: Chat, body: Partial<Rec
           : <p className="text-sm text-muted-foreground">No messages read from this chat yet.</p>}
       </div>
       <SheetFooter>
-        <Button variant="ghost" disabled={relationship === c.relationship && tone === c.tone} onClick={() => change(c, { relationship, tone }, "Saved")}>Save</Button>
-        <Button disabled={!c.messages} onClick={async () => { if (await act(api("/drafts", "POST", { chat: c.id }), "Writing a draft")) location.hash = "#/replies"; }}>Draft a reply</Button>
+        <Button variant="ghost" disabled={relationship === c.relationship && tone === c.tone} onClick={() => change(c, { relationship, tone })}>Save</Button>
+        <Button disabled={!c.messages} onClick={async () => { if (await act(api("/drafts", "POST", { chat: c.id }))) location.hash = `#/replies/all/${encodeURIComponent(c.id)}`; }}>Draft a reply</Button>
       </SheetFooter>
     </SheetContent>
   );

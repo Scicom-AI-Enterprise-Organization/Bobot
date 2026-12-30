@@ -25,7 +25,7 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
       {!data.connected && <JiraConnect overview={overview} done={changed} />}
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <span>Nothing is posted until you press Post. New replies are written when an agent finishes or someone mentions you.</span>
-        <Button className="ml-auto" size="sm" variant="outline" disabled={busy || !overview?.settings.jira_from} onClick={async () => { await act(api("/run/answers", "POST"), "Writing replies"); changed(); }}>{busy ? "Writing…" : "Write missing replies"}</Button>
+        <Button className="ml-auto" size="sm" variant="outline" disabled={busy || !overview?.settings.jira_from} onClick={async () => { await act(api("/run/answers", "POST")); changed(); }}>{busy ? "Writing…" : "Write missing replies"}</Button>
       </div>
       {waiting.length === 0 && <EmptyState icon={<Inbox />} title="No replies waiting">{overview?.settings.jira_from ? "Everything in these dates is answered." : "Choose a from date first."}</EmptyState>}
       {waiting.map((a) => <AnswerCard key={a.key} a={a} connected={data.connected} busy={busy} changed={changed} />)}
@@ -38,7 +38,7 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
                 <div className="min-w-0 flex-1"><a className="font-medium text-primary-text hover:underline" href={a.posted || a.url} target="_blank" rel="noreferrer">{a.title}</a>{a.stands && <p className="text-text-2">{a.stands}</p>}</div>
                 {a.work && <State s={a.work.status} />}
                 <Badge variant={a.status === "posted" ? "good" : "default"} dot>{a.status === "posted" ? `Replied ${ago(a.updated)}` : a.status === "skipped" ? "Put aside" : a.updated ? "No reply needed" : "Not written yet"}</Badge>
-                <Button size="xs" variant="ghost" disabled={busy} onClick={async () => { await act(api(`/jira/answers/${a.key}/again`, "POST"), "Writing a reply"); changed(); }}>Write a reply</Button>
+                <Button size="xs" variant="ghost" disabled={busy} onClick={async () => { await act(api(`/jira/answers/${a.key}/again`, "POST")); changed(); }}>Write a reply</Button>
               </li>
             ))}
           </ul>
@@ -51,11 +51,12 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
 function AnswerCard({ a, connected, busy, changed }: { a: Answer; connected: boolean; busy: boolean; changed: () => void }) {
   const [text, setText] = useEdit(`jira-${a.key}`);
   const [posting, setPosting] = useState(false);
+  const [copied, setCopied] = useState(false);
   const shown = text ?? a.text;
-  const done = async (what: "posted" | "skipped", said: string) => { if (await act(api(`/jira/answers/${a.key}/${what}`, "POST"), said)) setText(null); changed(); };
+  const done = async (what: "posted" | "skipped") => { if (await act(api(`/jira/answers/${a.key}/${what}`, "POST"))) setText(null); changed(); };
   const post = async () => {
     setPosting(true);
-    if (await act(api(`/jira/answers/${a.key}/post`, "POST", { text: shown, updated: a.updated }), `Posted in ${a.key}`)) setText(null);
+    if (await act(api(`/jira/answers/${a.key}/post`, "POST", { text: shown, updated: a.updated }))) setText(null);
     setPosting(false); changed();
   };
   return (
@@ -77,12 +78,13 @@ function AnswerCard({ a, connected, busy, changed }: { a: Answer; connected: boo
         )}
       </CardContent>
       <CardFooter className="flex-wrap justify-end gap-2">
-        <Button variant="ghost" onClick={() => done("skipped", "Put aside")}>Put aside</Button>
-        <Button variant="ghost" onClick={() => done("posted", "Marked as replied by you")}>I replied already</Button>
-        {a.status !== "unsure" && <Button variant="outline" disabled={busy} onClick={async () => { if (await act(api(`/jira/answers/${a.key}/again`, "POST"), "Writing it again")) setText(null); changed(); }}>Write again</Button>}
+        {copied && <span className="mr-auto text-sm text-muted-foreground" role="status">Copied. Paste it as a comment, then press “I replied already”.</span>}
+        <Button variant="ghost" onClick={() => done("skipped")}>Put aside</Button>
+        <Button variant="ghost" onClick={() => done("posted")}>I replied already</Button>
+        {a.status !== "unsure" && <Button variant="outline" disabled={busy} onClick={async () => { if (await act(api(`/jira/answers/${a.key}/again`, "POST"))) setText(null); changed(); }}>Write again</Button>}
         {a.status !== "unsure" && (connected
           ? <Button disabled={!shown.trim() || posting || a.status === "posting"} onClick={post}>{posting ? "Posting…" : "Post"}</Button>
-          : <Button disabled={!shown.trim()} onClick={() => { void act(copy(shown), "Copied. Paste it as a comment, then press “I replied already”"); window.open(a.url, "_blank", "noopener"); }}>Copy and open in Jira</Button>)}
+          : <Button disabled={!shown.trim()} onClick={async () => { if (await act(copy(shown).then(() => true))) setCopied(true); window.open(a.url, "_blank", "noopener"); }}>Copy and open in Jira</Button>)}
       </CardFooter>
     </Card>
   );
@@ -103,7 +105,7 @@ export function JiraConnect({ overview, done }: { overview: PageProps["overview"
         ev.preventDefault(); setBusy(true);
         const out = await act(api<{ name: string }>("/jira/connect", "POST", { site: s, email: e, token }));
         setToken(""); setBusy(false);
-        if (out) { setSite(""); await act(api("/run/jira", "POST"), `Connected as ${out.name}. Reading Jira`); done(); }
+        if (out) { setSite(""); await act(api("/run/jira", "POST")); done(); }
       }}>
         <CardContent className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1.5"><Label htmlFor="jira-site">Site</Label><Input id="jira-site" className="w-64" value={s} placeholder="company.atlassian.net" onChange={(ev) => setSite(ev.target.value)} /></div>

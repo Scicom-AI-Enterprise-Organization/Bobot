@@ -903,7 +903,7 @@ def test_api_answers_only_the_dashboard(chat, monkeypatch):
     assert ok.patch("/api/chats/48:notes", json={"policy": "auto"}).status_code == 400
     assert ok.get("/api/kb/nope/graph").status_code == 404
     assert ok.get("/api/messages", params={"chat": "c1"}).json()[1]["text"] == "is the build green?"
-    for path in ("/api/drafts", "/api/kb/teams/groups", "/api/kb/teams/graph", "/api/folders", "/api/jira", "/api/jira/answers", "/api/rules", "/api/style", "/api/runs", "/api/settings"):
+    for path in ("/api/inbox", "/api/inbox/c1", "/api/kb/teams/groups", "/api/kb/teams/graph", "/api/folders", "/api/jira", "/api/jira/answers", "/api/rules", "/api/style", "/api/runs", "/api/settings"):
         assert ok.get(path).status_code == 200, path
 
 
@@ -1121,3 +1121,42 @@ def test_a_command_runs_only_as_it_was_shown(home, tmp_path, monkeypatch):
     store.state().run("UPDATE commands SET status='running'")
     commands.recover()
     assert commands.ran(5)[0]["status"] == "unknown"
+
+
+def test_the_inbox_shows_each_chat_once_with_one_state(chat, home):
+    from bobot import inbox, store
+    from bobot.ingest import teams
+    last = teams.recent("c1")[-1]["ts"]
+    row = lambda: next(r for r in inbox.listed() if r["chat"] == "c1")
+    where = lambda: (row()["group"], row()["state"], row()["new"])
+    assert [r["chat"] for r in inbox.listed()] == ["c1"] and where() == ("open", "none", 1)
+    chat.run("INSERT INTO drafts(chat,trigger_ts,status,text,updated) VALUES('c1',?,'waiting','yes, green',1)", last)
+    assert where() == ("waiting", "waiting", 1) and row()["reply"] == "yes, green"
+    inbox.looked("c1", last - 1)
+    assert row()["new"] == 1
+    inbox.looked("c1", last)
+    assert row()["new"] == 0 and row()["group"] == "waiting"  # read, and still waiting
+    chat.run("UPDATE drafts SET status='skipped'")
+    assert where() == ("aside", "skipped", 0)
+    chat.run("UPDATE drafts SET status='sent'")
+    assert where() == ("sent", "sent", 0)
+    teams.save_messages({"id": "c1", "messages": [{"ts": last + 10, "who": "Aina Yusof", "text": "yes, green"}]})
+    assert where() == ("sent", "sent", 0)
+    teams.save_messages({"id": "c1", "messages": [{"ts": last + 20, "who": "Wei Ling", "text": "and now?"}, {"ts": last + 30, "who": "Wei Ling", "text": "hello?"}]})
+    assert where() == ("open", "none", 2)
+    assert [e["text"] for e in inbox.one(store.state().one("SELECT * FROM chats WHERE id='c1'"))["earlier"]] == []  # it is the newest draft itself
+    teams.save_messages({"id": "c1", "messages": [{"ts": last + 40, "who": "Wei Ling", "text": "ok found it"}]}, known=True)
+    assert where() == ("open", "none", 0)  # Teams had it as read
+    chat.run("UPDATE chats SET policy='ignore' WHERE id='c1'")
+    assert inbox.listed() == []
+
+
+def test_an_older_database_gets_the_new_column(home):
+    import sqlite3
+    from bobot import settings, store
+    settings.home().mkdir(parents=True, exist_ok=True)
+    old = sqlite3.connect(settings.home() / "state.sqlite")
+    old.executescript("CREATE TABLE chats(id TEXT PRIMARY KEY, last_ts INTEGER DEFAULT 0); INSERT INTO chats VALUES('c1', 7);")
+    old.close()
+    assert store.state().value("SELECT looked_ts FROM chats") == 7
+    store.State()  # and only once

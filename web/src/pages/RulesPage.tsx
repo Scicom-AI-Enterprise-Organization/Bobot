@@ -17,7 +17,7 @@ export function RulesPage(_: PageProps) {
   const clear = () => { setText(""); setScope("work"); setEdit(null); };
   const save = async () => {
     const was = data?.find((r) => r.id === edit);
-    if (await act(api(edit ? `/rules/${edit}` : "/rules", edit ? "PUT" : "POST", { text, scope, active: was ? !!was.active : true }), edit ? "Rule changed" : "Rule added")) clear();
+    if (await act(api(edit ? `/rules/${edit}` : "/rules", edit ? "PUT" : "POST", { text, scope, active: was ? !!was.active : true }))) clear();
     void reload();
   };
   return (
@@ -46,7 +46,7 @@ export function RulesPage(_: PageProps) {
               <p className={`min-w-60 flex-1 text-sm break-words ${r.active ? "" : "text-muted-foreground"}`}>{r.text}</p>
               <Badge variant="outline">{FOR[r.scope]}</Badge>
               <Button size="xs" variant="ghost" onClick={() => { setEdit(r.id); setText(r.text); setScope(r.scope); }}>Edit</Button>
-              <Button size="xs" variant="ghost" onClick={async () => { await act(api(`/rules/${r.id}`, "DELETE"), "Rule removed"); if (edit === r.id) clear(); void reload(); }}>Remove</Button>
+              <Button size="xs" variant="ghost" onClick={async () => { await act(api(`/rules/${r.id}`, "DELETE")); if (edit === r.id) clear(); void reload(); }}>Remove</Button>
             </li>
           ))}
         </ul>

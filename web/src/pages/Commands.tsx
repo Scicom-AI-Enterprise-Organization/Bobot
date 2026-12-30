@@ -13,7 +13,7 @@ const SAYS: Record<string, ["info" | "good" | "bad" | "warn", string]> = {
 export function Commands({ task, who, offers, ran, changed }: { task: number; who: string; offers: Offer[]; ran: Ran[]; changed: () => void }) {
   const [busy, setBusy] = useState(false);
   if (!offers.length && !ran.length) return null;
-  const run = async (o: Offer) => { setBusy(true); await act(api(`/agents/work/${task}/run`, "POST", { mark: o.mark }), "Started"); setBusy(false); changed(); };
+  const run = async (o: Offer) => { setBusy(true); await act(api(`/agents/work/${task}/run`, "POST", { mark: o.mark })); setBusy(false); changed(); };
   const last = (c: string) => ran.find((r) => r.command === c);
   return (
     <Card>
@@ -41,7 +41,7 @@ export function Commands({ task, who, offers, ran, changed }: { task: number; wh
             <details key={r.id} open={i === 0} className="border-t border-border pt-3 text-sm">
               <summary className="cursor-pointer"><Badge variant={tone} dot>{word}{r.status === "failed" && ` (code ${r.code})`}</Badge> <span className="text-muted-foreground">{ago(r.started)}</span> <code className="font-mono text-xs break-all">{r.command}</code></summary>
               <pre className="mt-2 max-h-80 overflow-auto border border-border bg-background p-3 font-mono text-xs whitespace-pre-wrap" tabIndex={0}>{r.output || (r.status === "running" ? "No output yet." : "It printed nothing.")}</pre>
-              {r.status === "running" && <Button className="mt-2" size="sm" variant="outline" onClick={async () => { await act(api(`/agents/commands/${r.id}/stop`, "POST"), "Stopping"); changed(); }}>Stop</Button>}
+              {r.status === "running" && <Button className="mt-2" size="sm" variant="outline" onClick={async () => { await act(api(`/agents/commands/${r.id}/stop`, "POST")); changed(); }}>Stop</Button>}
             </details>
           );
         })}

@@ -12,7 +12,7 @@ export function RunBadge({ status }: { status: string }) {
 
 export function OverviewPage({ overview: o, refresh }: PageProps) {
   if (!o) return <PageHeader title="Overview" />;
-  const run = async (job: string) => { await act(api(`/run/${job}`, "POST"), `${jobName(job)} started`); void refresh(); };
+  const run = async (job: string) => { await act(api(`/run/${job}`, "POST")); void refresh(); };
   const fresh = !o.sources.local.items && !o.sources.teams.items;
   const busy = o.active.length > 0;
   const waiting = (o.drafts.waiting ?? 0) + (o.drafts.failed ?? 0) + (o.drafts.unsure ?? 0);

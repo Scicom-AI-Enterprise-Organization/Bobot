@@ -15,7 +15,7 @@ export function SettingsPage({ refresh }: PageProps) {
   const [asking, setAsking] = useState(false);
   if (!data) return <PageHeader title="Settings" />;
   const v = data.values;
-  const save = async (change: Settings) => { const out = await act(api<Settings>("/settings", "PUT", change), "Saved"); setData({ ...data, values: out ?? { ...v } }); void refresh(); };
+  const save = async (change: Settings) => { const out = await act(api<Settings>("/settings", "PUT", change)); setData({ ...data, values: out ?? { ...v } }); void refresh(); };
   const pick = (key: string, names: Record<string, string>, onPick?: (x: string) => void) => (
     <Select value={String(v[key]) || "same"} onValueChange={(x) => { const y = x === "same" ? "" : x; onPick ? onPick(y) : void save({ [key]: y }); }}>
       <SelectTrigger className="w-60"><SelectValue /></SelectTrigger>

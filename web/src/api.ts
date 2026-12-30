@@ -19,9 +19,12 @@ export type Chat = {
 export type Message = { chat: string; ts: number; who: string; me: number; text: string; re: string };
 export type Lookup = { question: string; source: string; answer: string; sure: boolean; facts: { fact: string; ref: string }[] };
 export type Draft = {
-  id: number; chat: string; title: string; kind: string; status: string; text: string; original: string; handed?: { task: number | null; status: string; note: string } | null; confidence: number; why: string; updated: number; last: Message[];
-  trace: { sources?: string[]; plan?: { reason: string }; found?: Lookup[]; problems?: string[]; handover?: { session: string; title: string; note: string } | null };
+  id: number; status: string; text: string; handed?: { task: number | null; status: string; note: string } | null; confidence: number; why: string; updated: number;
+  trace: { found?: Lookup[]; problems?: string[]; handover?: { session: string; title: string; note: string } | null };
 };
+export type Group = "waiting" | "open" | "sent" | "aside";
+export type InboxRow = { chat: string; title: string; kind: string; policy: Policy; group: Group; state: string; new: number; at: number; last: { ts: number; who: string; me: number; text: string } | null; reply: string };
+export type InboxChat = { chat: string; title: string; policy: Policy; group: Group | null; state: string | null; new: number; messages: Message[]; draft: Draft | null; earlier: { id: number; text: string; updated: number }[] };
 export type Agent = { name: string; num: number; agent: string; status: string; folder: string; model: string; goal: string };
 export type Work = { task: number; session: string; title: string; status: string; note: string; given: number; started: number | null; ended: number | null };
 
@@ -75,7 +78,6 @@ export function useApi<T>(path: string | null, every = 0) {
   return { data, error, reload: load, setData };
 }
 
-/** Runs an action and says what happened. Returns undefined when it failed. */
 /** The open tab of a page, kept in the address (#/replies/sent), so a link, a reload and Back keep it. The first one is the default. */
 export function useTab<T extends string>(tabs: readonly T[]): [T, (tab: string) => void] {
   const [page] = useState(() => location.hash.split("/")[1]);
@@ -114,11 +116,10 @@ export function usePart(): string {
   return part;
 }
 
-export async function act<T>(work: Promise<T>, done?: string): Promise<T | undefined> {
+/** Runs an action. Only a failure pops up: what worked shows on the page itself. Returns undefined when it failed. */
+export async function act<T>(work: Promise<T>): Promise<T | undefined> {
   try {
-    const out = await work;
-    if (done) toast.success(done);
-    return out;
+    return await work;
   } catch (e) {
     toast.error((e as Error).message);
   }

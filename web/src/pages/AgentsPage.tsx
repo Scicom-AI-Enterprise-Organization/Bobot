@@ -92,7 +92,7 @@ export function HandoverSheet({ session: first = "", title: t = "", note: n = ""
           <div className="flex flex-col gap-1.5"><Label htmlFor="note">Details</Label><Textarea id="note" rows={8} value={note} onChange={(e) => setNote(e.target.value)} /><FieldHint>The agent has not seen the chat, so say everything it needs.</FieldHint></div>
         </div>
         <SheetFooter><Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button disabled={!session || !title.trim()} onClick={async () => { if (await act(api("/agents/handover", "POST", { session, title, note }), `Handed over to ${session}`)) onClose(); }}>Hand over</Button></SheetFooter>
+          <Button disabled={!session || !title.trim()} onClick={async () => { if (await act(api("/agents/handover", "POST", { session, title, note }))) onClose(); }}>Hand over</Button></SheetFooter>
       </SheetContent>
     </Sheet>
   );

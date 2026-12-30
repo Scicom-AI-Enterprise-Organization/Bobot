@@ -7,6 +7,7 @@ An agent that runs on your own computer, learns how you work and write, and draf
 - **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
 - **Shows who works for it:** a timeline of the agents, what each one does for Bobot, since when and for how long.
 - **Shows your work in numbers:** when you are active, who asks and answers the most, and how long your Jira issues take.
+- **An inbox for replies:** every chat once, with what is unread, what waits for you and what was sent, and the conversation next to it.
 - **Commands for you:** when an agent needs you to run something, its page shows the command and the script, and a Run button.
 - **Your rules:** what you always want goes on the Rules page, and every agent gets it with its work.
 - **You choose which issues it works on:** set from and until dates on the Jira page, then hand those issues to an agent in one step. Or let Bobot give each one to a free agent by itself: off until you turn it on, a few at a time, and only branches come out of it.

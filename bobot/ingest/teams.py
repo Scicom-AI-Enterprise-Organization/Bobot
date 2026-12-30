@@ -134,9 +134,10 @@ def save_chats(chats: list[dict]):
             st.set_note("me", re.sub(r" \(You\)$", "", c["title"]))
 
 
-def save_messages(chunk: dict, read: bool = True) -> int:
+def save_messages(chunk: dict, read: bool = True, known: bool = False) -> int:
     """Store the messages of one chat, and index each day of it as one searchable item. `read` is false for a reply
-    Bobot sent itself: moving the reading mark would hide messages that came in meanwhile."""
+    Bobot sent itself: moving the reading mark would hide messages that came in meanwhile. `known`: Teams showed the chat
+    as read before Bobot opened it, so the person has seen what is new here."""
     kb, me, days, new = store.kb("teams"), my_name(), set(), 0
     chat = store.state().one("SELECT title,kind FROM chats WHERE id=?", chunk["id"]) or {"title": chunk.get("title", ""), "kind": chunk.get("kind", "")}
     for m in chunk.get("messages", []):
@@ -156,6 +157,8 @@ def save_messages(chunk: dict, read: bool = True) -> int:
     store.state().run("UPDATE drafts SET status='answered', updated=? WHERE chat=? AND status IN ('waiting','failed') AND trigger_ts<?", time.time(), chunk["id"], mine)
     if read and chunk.get("messages"):
         store.state().run("UPDATE chats SET last_ts=MAX(last_ts,?) WHERE id=?", max(m["ts"] for m in chunk["messages"]), chunk["id"])
+        if known and new:
+            store.state().run("UPDATE chats SET looked_ts=MAX(looked_ts,last_ts) WHERE id=?", chunk["id"])
     return new
 
 
@@ -221,12 +224,13 @@ def sync(progress=lambda text: None, only: list[str] | None = None) -> dict:
             left += 1
             continue
         todo.append([c["id"], cfg["teams_history"], row["last_ts"]])
+    fresh = {c["id"] for c in chats if c["unread"]}
     n = {"chats": 0, "messages": 0, "left_unread": left, "failed": 0}
     for i in range(0, len(todo), 6):  # a fresh Claude for every six chats keeps each run short
         for chunk in _chats_read(drive([f"__bobot.start({json.dumps(todo[i:i + 6])})"], drain=True)):
             if chunk.get("error"):
                 continue
-            n["messages"] += save_messages(chunk)
+            n["messages"] += save_messages(chunk, known=chunk["id"] not in fresh)
             n["chats"] += 1
         progress(f"{n['chats']} of {len(todo)} chats, {n['messages']} messages")
     n["failed"] = len(todo) - n["chats"]
@@ -248,7 +252,7 @@ def poll() -> dict:
     for i in range(0, len(jobs), 6):
         for chunk in _chats_read(drive([f"__bobot.start({json.dumps(jobs[i:i + 6])})"], drain=True)):
             if not chunk.get("error"):
-                new += save_messages(chunk)
+                new += save_messages(chunk, known=chunk["id"] not in {c["id"] for c in unread})
                 good.append(chunk["id"])
     return {"unread": len(unread), "read": len(good), "failed": len(jobs) - len(good), "messages": new,
             "chats": [c for c in good if c not in drafted or c in {u["id"] for u in unread}]}  # a chat that was only looked at again gets no new draft

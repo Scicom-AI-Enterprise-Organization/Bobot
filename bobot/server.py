@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import agents, answers, commands, insights, jobs, learn, reply, rules, settings, store, talk, tickets
+from . import agents, answers, commands, inbox, insights, jobs, learn, reply, rules, settings, store, talk, tickets
 from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -248,23 +248,24 @@ def messages(chat: str, limit: int = 40):
 
 # Replies -------------------------------------------------------------------
 
-@app.get("/api/drafts")
-def drafts(status: str = "waiting"):
-    wanted = {"waiting": "('waiting','failed','unsure','sending')", "sent": "('sent')", "aside": "('discarded','checked','skipped','replaced','answered')"}.get(status)
-    if not wanted:
-        raise HTTPException(400, "status must be waiting, sent or aside")
-    rows = store.state().all(f"SELECT d.*, c.title, c.kind, c.policy, c.use_local FROM drafts d JOIN chats c ON c.id=d.chat "
-                             f"WHERE d.status IN {wanted} ORDER BY d.updated DESC LIMIT 100")
-    for r in rows:
-        r["trace"] = json.loads(r["trace"])
-        r["last"] = teams.recent(r["chat"], 6)
-        offer = r["trace"].get("handover")
-        r["handed"] = offer and store.state().one(
-            "SELECT h.task, COALESCE(w.status,'todo') status, COALESCE(w.note,'') note FROM handovers h LEFT JOIN work w ON w.task=h.task WHERE h.chat=? AND h.title=? ORDER BY h.id DESC",
-            r["chat"], agents.short(offer["title"]))
-        if r["handed"] and "Handed over from Bobot." in r["handed"]["note"]:
-            r["handed"]["note"] = ""  # still what was asked
-    return rows
+@app.get("/api/inbox")
+def inbox_list():
+    return inbox.listed()
+
+
+@app.get("/api/inbox/{chat:path}")
+def inbox_chat(chat: str):
+    return inbox.one(_chat(chat))
+
+
+class Looked(BaseModel):
+    ts: int
+
+
+@app.post("/api/looked/{chat:path}")
+def looked(chat: str, body: Looked):
+    inbox.looked(_chat(chat)["id"], body.ts)
+    return {"ok": True}
 
 
 class NewDraft(BaseModel):

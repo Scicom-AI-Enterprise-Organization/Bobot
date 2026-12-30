@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS messages(chat TEXT, ts INTEGER, who TEXT, me INTEGER,
 STATE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS chats(
   id TEXT PRIMARY KEY, kind TEXT, title TEXT, muted INTEGER DEFAULT 0, policy TEXT, policy_by TEXT DEFAULT 'bobot', reason TEXT DEFAULT '',
-  use_local INTEGER DEFAULT 0, relationship TEXT DEFAULT '', tone TEXT DEFAULT '', last_ts INTEGER DEFAULT 0, handled_ts INTEGER DEFAULT 0, seen REAL);
+  use_local INTEGER DEFAULT 0, relationship TEXT DEFAULT '', tone TEXT DEFAULT '', last_ts INTEGER DEFAULT 0, handled_ts INTEGER DEFAULT 0, seen REAL,
+  looked_ts INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS drafts(
   id INTEGER PRIMARY KEY, chat TEXT, trigger_ts INTEGER, status TEXT, text TEXT DEFAULT '', original TEXT DEFAULT '', confidence REAL DEFAULT 0,
   why TEXT DEFAULT '', trace TEXT DEFAULT '{}', created REAL, updated REAL, UNIQUE(chat, trigger_ts));
@@ -269,6 +270,10 @@ class KB(DB):
 class State(DB):
     def __init__(self):
         super().__init__(settings.home() / "state.sqlite", STATE_SCHEMA)
+        with self.batch():
+            if "looked_ts" not in {c["name"] for c in self.all("PRAGMA table_info(chats)")}:  # made by an older Bobot: what is there is not new
+                self.run("ALTER TABLE chats ADD COLUMN looked_ts INTEGER DEFAULT 0")
+                self.run("UPDATE chats SET looked_ts=last_ts WHERE id NOT IN (SELECT chat FROM drafts WHERE status IN ('waiting','failed','unsure'))")
 
     def note(self, key, default=None):
         v = self.value("SELECT value FROM notes WHERE key=?", key)

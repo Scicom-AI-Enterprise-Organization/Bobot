@@ -23,13 +23,13 @@ export function JiraPage({ overview, refresh }: PageProps) {
   const auto = !!overview?.settings.jira_auto, most = Number(overview?.settings.jira_auto_at_once ?? 3);
   const [asking, setAsking] = useState(false);
   const turn = async (on: boolean) => {
-    if (await act(api("/settings", "PUT", { jira_auto: on }), on ? "Agents start on your issues" : "Agents get no new issues") && on && overview?.settings.autopilot) void act(api("/run/tickets", "POST"));
+    if (await act(api("/settings", "PUT", { jira_auto: on })) && on && overview?.settings.autopilot) void act(api("/run/tickets", "POST"));
     void refresh();
   };
   const left = ranged.filter((i) => i.mine && !i.closed && !i.agent && !/reject|cancel|declin|duplicate|won.?t/i.test(i.status)).length;
   const state = !from ? "Choose a from date first." : auto && !overview?.settings.autopilot ? "Autopilot is off, so nothing starts. Turn it on in Settings."
     : `${left} ${left === 1 ? "issue" : "issues"} in these dates ${left === 1 ? "has" : "have"} no agent yet. Each goes to a free agent that fits, at most ${most} at a time. What needs a decision is marked for you.`;
-  const read = <Button size="sm" variant={data?.length ? "outline" : undefined} disabled={overview?.active.includes("jira")} onClick={() => act(api("/run/jira", "POST"), "Reading Jira")}>Read Jira</Button>;
+  const read = <Button size="sm" variant={data?.length ? "outline" : undefined} disabled={overview?.active.includes("jira")} onClick={() => act(api("/run/jira", "POST"))}>Read Jira</Button>;
   const views: Record<string, Issue[]> = {
     mine: ranged.filter((i) => i.mine && !i.closed), waiting: ranged.filter((i) => i.waiting), all: ranged,
   };

@@ -22,7 +22,7 @@ export function WorkPage({ task }: { task: string }) {
   if (!w) return <>{back}{error ? <EmptyState title="This work is not here">{error}</EmptyState> : <p className="text-sm text-muted-foreground" role="status">Asking the agent how it goes…</p>}</>;
   const send = async () => {
     setBusy(true);
-    if (await act(api(`/agents/work/${task}/say`, "POST", { text }), `Sent to ${w.session}`)) setText("");
+    if (await act(api(`/agents/work/${task}/say`, "POST", { text }))) setText("");
     setBusy(false); void reload();
   };
   // The card, and the agent's own window: the same news is often in both, so the note is folded when the agent wrote to the person right after it
@@ -36,7 +36,7 @@ export function WorkPage({ task }: { task: string }) {
     <>
       {back}
       <PageHeader title={w.title} description={`Card #${w.task}, with ${w.session || "nobody"}. Given ${ago(w.given)}${w.started ? `, worked ${spent(worked(w) ?? 0)}` : ", not started"}.`}
-        actions={w.status !== "done" && <Button variant="outline" onClick={async () => { await act(api(`/agents/work/${task}/close`, "POST"), "Marked as finished"); void reload(); }}>Mark as finished</Button>} />
+        actions={w.status !== "done" && <Button variant="outline" onClick={async () => { await act(api(`/agents/work/${task}/close`, "POST")); void reload(); }}>Mark as finished</Button>} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {told ? <Badge variant="info" dot>Your message is with {w.session}</Badge> : <State s={w.status} />}
         <span className="text-muted-foreground">{!w.agent ? `${w.session || "The agent"} is not running now` : w.agent.status === "busy" ? `${w.session} is working now` : `${w.session} is idle now`}</span>

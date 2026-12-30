@@ -13,7 +13,7 @@ export function StylePage({ overview }: PageProps) {
   const { data, reload } = useApi<Style | null>("/style");
   const [edit, setEdit] = useState<Record<string, string>>({});
   const busy = overview?.active.includes("style");
-  const learn = () => act(api("/run/style", "POST"), "Learning from your messages");
+  const learn = () => act(api("/run/style", "POST"));
   if (!data) {
     return (
       <>
@@ -26,7 +26,7 @@ export function StylePage({ overview }: PageProps) {
   const save = async () => {
     const lists = new Set<string>(LISTS.map(([k]) => k));
     const body = Object.fromEntries(Object.entries(edit).map(([k, v]) => [k, lists.has(k) ? v.split("\n").map((s) => s.trim()).filter(Boolean) : v]));
-    if (await act(api("/style", "PUT", body), "Saved")) { setEdit({}); void reload(); }
+    if (await act(api("/style", "PUT", body))) { setEdit({}); void reload(); }
   };
   return (
     <>
