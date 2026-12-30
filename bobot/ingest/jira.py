@@ -6,6 +6,7 @@ never in the settings, the knowledge base or anything Claude sees.
 """
 import base64
 import http.client
+from datetime import datetime
 import json
 import re
 import shutil
@@ -247,6 +248,43 @@ def save(issue: dict, site: str, me: str = ""):
                          name("project", "key") or issue["key"].split("-")[0], when, len(body), updated, meta)
 
 
+QUIET = {"Rank", "WorklogId", "timespent", "timeestimate", "RemoteIssueLink", "Link", "Comment"}  # changes nobody needs to hear about
+
+
+def _when(stamp) -> float:
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def news(issue: dict, me: str):
+    """Keep what other people changed or said on an issue, each once: the news Jira also sends by mail and to Teams.
+    It starts a day before Bobot first listens, so nothing old floods in."""
+    st, key, f = store.state(), issue["key"], issue["fields"]
+    since = st.note("news_since")
+    if not since:
+        st.set_note("news_since", since := time.time() - 86400)
+    if _when(f.get("updated")) <= since:
+        return
+
+    def keep(hid, at, who, kind, field, was, now):
+        st.run("INSERT OR IGNORE INTO notices(key,hid,ts,who,kind,field,was,now) VALUES(?,?,?,?,?,?,?,?)", key, hid, at, (who or {}).get("displayName", "Someone"), kind, field,
+               privacy.redact(was or "")[:8000], privacy.redact(now or "")[:8000])
+    for c in (f.get("comment") or {}).get("comments") or []:
+        if (at := _when(c.get("created"))) > since and (c.get("author") or {}).get("accountId") != me:
+            keep(f"comment:{c.get('id')}", at, c.get("author"), "comment", "", "", plain(c.get("body")).strip()[:1500])
+    log = _get(f"/rest/api/3/issue/{key}/changelog", maxResults=100)
+    if log.get("total", 0) > 100:  # the newest are at the end
+        log = _get(f"/rest/api/3/issue/{key}/changelog", maxResults=100, startAt=log["total"] - 100)
+    for h in log.get("values") or []:
+        if (at := _when(h.get("created"))) <= since or (h.get("author") or {}).get("accountId") == me:
+            continue
+        for item in h.get("items") or []:
+            if item.get("field") not in QUIET:
+                keep(f"{h.get('id')}:{item.get('field')}", at, h.get("author"), "changed", item.get("field") or "", item.get("fromString") or "", item.get("toString") or "")
+
+
 def _whole(issue: dict):
     comment = issue["fields"].get("comment") or {}
     if comment.get("total", 0) > len(comment.get("comments") or []):  # Jira gives only some of them
@@ -260,7 +298,10 @@ def read_one(key: str):
         raise JiraError("That is not an issue key")
     issue = _get(f"/rest/api/3/issue/{key}", fields=FIELDS)
     _whole(issue)
-    save(issue, settings.load()["jira_site"], _get("/rest/api/3/myself").get("accountId", ""))
+    me, before = _get("/rest/api/3/myself").get("accountId", ""), store.kb("jira").value("SELECT stamp FROM items WHERE uri=?", f"jira:{key}")
+    save(issue, settings.load()["jira_site"], me)
+    if issue["fields"].get("updated") != before:
+        news(issue, me)
 
 
 def sync(progress=lambda text: None) -> dict:
@@ -279,6 +320,7 @@ def sync(progress=lambda text: None) -> dict:
         for issue in out.get("issues", []):
             _whole(issue)
             save(issue, cfg["jira_site"], me)
+            news(issue, me)
             n += 1
         progress(f"{n} issues")
         before, page = page, out.get("nextPageToken")

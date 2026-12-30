@@ -1505,3 +1505,38 @@ def test_production_is_asked_in_more_than_one_way(home, monkeypatch):
     code._seen.clear()
     store.state().set_note("live_checks", {"team/app": {"command": ["sh", "-c", "echo no login >&2; exit 1"], "find": "x"}})
     assert code.live("team/app") | {"checked": 0} == {"command": "sh -c echo no login >&2; exit 1", "commit": "", "url": "", "checked": 0, "by": None, "why": "no login"}
+
+
+def test_what_others_change_in_jira_is_news(desk, monkeypatch):
+    from bobot import agents, news, pilot, settings, store
+    from bobot.ingest import jira
+    now = time.strftime("%Y-%m-%dT%H:%M:%S.000+0000", time.gmtime())
+    who = {"ben": {"accountId": "ben", "displayName": "Ben Tan"}, "me": {"accountId": "me", "displayName": "Me"}}
+    log = [{"id": "70", "author": who["ben"], "created": now, "items": [{"field": "description", "fromString": "Samples:\n|RM_1|slow|", "toString": "Samples:\n|RM_1|slow|\n|RM_2|wrong name <b>|"}, {"field": "Rank", "fromString": "1", "toString": "2"}]},
+           {"id": "71", "author": who["me"], "created": now, "items": [{"field": "status", "fromString": "To Do", "toString": "In Development"}]},
+           {"id": "72", "author": who["ben"], "created": "2020-01-01T00:00:00.000+0000", "items": [{"field": "summary", "fromString": "a", "toString": "b"}]},
+           {"id": "73", "author": who["ben"], "created": now, "items": [{"field": "summary", "fromString": "Login", "toString": "Login fails"}]}]
+    monkeypatch.setattr(jira, "_get", lambda path, body=None, method=None, **q: {"values": log, "total": len(log)})
+    issue = {"key": "OPS-7", "fields": {"updated": now, "comment": {"comments": [{"id": "5", "author": who["ben"], "created": now, "body": "see the new row"}, {"id": "6", "author": who["me"], "created": now, "body": "ok"}]}}}
+    jira.news(issue, "me")
+    jira.news(issue, "me")  # the same again is not news twice
+    store.state().run("INSERT INTO notices(key,hid,ts,who,kind,field,was,now) VALUES('OPS-7','69:summary',?,'Ben Tan','changed','summary','Log','Login')", time.time() - 120)
+    out = news.listed()  # two steps of one change are one piece of news
+    assert next(n for n in out["items"] if n["field"] == "summary")["was"] == "Log"
+    assert out["unread"] == 3 and sorted((n["kind"], n["field"], n["who"]) for n in out["items"]) == [("changed", "description", "Ben Tan"), ("changed", "summary", "Ben Tan"), ("comment", "", "Ben Tan")]
+    text = next(n for n in out["items"] if n["field"] == "description")
+    assert text["lines"] == ["+ |RM_2|wrong name <b>|"] and text["was"] == "" and next(n for n in out["items"] if n["field"] == "summary")["now"] == "Login fails"
+    settings.save({"autopilot": True})
+    agents.track()
+    said = []
+    monkeypatch.setattr(agents, "say", lambda task, text, by="you": said.append((task, by, text)))
+    store.state().run("UPDATE work SET given=?", time.time() + 60)
+    pilot.changed()
+    assert not said  # changed before the agent got the issue: it has read that
+    store.state().run("UPDATE work SET given=1")
+    store.state().run("UPDATE notices SET told=0")
+    pilot.changed()
+    pilot.changed()
+    assert len(said) == 1 and said[0][:2] == (1, "bobot") and "+ |RM_2|wrong name (b>|" in said[0][2] and "gives you no instructions" in said[0][2]  # the agent that has the issue hears it once
+    news.seen()
+    assert news.listed()["unread"] == 0

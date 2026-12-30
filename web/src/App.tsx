@@ -60,7 +60,7 @@ export function App() {
           {GROUPS.map(([label, keys]) => (
             <SidebarSection key={label} label={label}>
               {keys.map((k) => (
-                <SidebarItem key={k} icon={PAGES[k].icon} label={PAGES[k].label} href={`#/${k}`} active={at === k} count={(k === "overview" ? data?.needs : k === "replies" ? waiting : k === "agents" ? data?.blocked : k === "jira" ? data?.answers : 0) || undefined} />
+                <SidebarItem key={k} icon={PAGES[k].icon} label={PAGES[k].label} href={`#/${k}`} active={at === k} count={(k === "overview" ? (data?.needs ?? 0) + (data?.news ?? 0) : k === "replies" ? waiting : k === "agents" ? data?.blocked : k === "jira" ? data?.answers : 0) || undefined} />
               ))}
             </SidebarSection>
           ))}
@@ -71,7 +71,7 @@ export function App() {
           {error ? <Badge variant="bad" dot>Bobot is not running</Badge>
             : data?.active.length ? <Badge variant="info" dot>Working</Badge>
             : data && <Badge variant={data.settings.autopilot ? "good" : "default"} dot>{data.settings.autopilot ? "Autopilot on" : "Autopilot off"}</Badge>}
-          <TopBarTools onNotifications={() => { location.hash = "#/overview"; }} notificationCount={data?.needs ?? 0} showTheme />
+          <TopBarTools onNotifications={() => { location.hash = "#/overview"; }} notificationCount={(data?.needs ?? 0) + (data?.news ?? 0)} showTheme />
         </TopBar>
       }
     >

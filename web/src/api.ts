@@ -8,7 +8,7 @@ export type Run = { id: number; job: string; status: "running" | "done" | "faile
 export type Settings = Record<string, string | number | boolean | string[] | number[]>;
 export type Stats = { items: number; entities: number; edges: number; groups: number; newest: number | null };
 export type Overview = {
-  blocked: number; answers: number; needs: number; me: string; sources: Record<Source, Stats>; folders: number; kept_private: number; messages: number;
+  blocked: number; answers: number; needs: number; news: number; me: string; sources: Record<Source, Stats>; folders: number; kept_private: number; messages: number;
   drafts: Record<string, number>; chats: Record<string, number>; active: string[]; runs: Run[]; settings: Settings; working_hours: boolean; style: boolean;
 };
 export type Policy = "ignore" | "draft" | "auto";

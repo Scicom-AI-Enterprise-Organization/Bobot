@@ -5,6 +5,7 @@ import {
 import { CircleCheck, ExternalLink, Info } from "lucide-react";
 import { act, ago, api, type Source, SOURCE_NAME, useApi } from "../api";
 import type { PageProps } from "../App";
+import { News } from "./News";
 import { type Issue, mineInDates, pullOf, settled, StepCells, StepHeads } from "./Steps";
 
 type Need = { kind: string; tone: "bad" | "warn" | "info"; title: string; text: string; action: string; href: string; link: string };
@@ -72,6 +73,7 @@ export function OverviewPage({ overview: o, refresh }: PageProps) {
           </ul>
         </CardContent>
       </Card>
+      <News changed={() => void refresh()} />
       {issues.length > 0 && (
         <Card>
           <CardHeader>

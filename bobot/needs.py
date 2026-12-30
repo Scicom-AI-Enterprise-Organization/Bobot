@@ -124,7 +124,7 @@ def today(hours: int = 24) -> list[dict]:
     for key, p in tickets.progress().items():
         for t in p.get("tasks", []):
             keys.setdefault(t, key)
-    said, seen = {"sent-back": "Bobot sent it back", "nudged": "Bobot reminded the agent"}, set()
+    said, seen = {"sent-back": "Bobot sent it back", "nudged": "Bobot reminded the agent", "news": "Bobot told the agent what changed"}, set()
     for f in st.all("SELECT * FROM feed WHERE ts>? ORDER BY ts DESC LIMIT 60", since):
         if (f["kind"], f["text"], f["link"]) in seen:
             continue  # one pull request for two issues is one piece of news

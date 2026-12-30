@@ -163,7 +163,7 @@ function Chart({ i }: { i: Full }) {
 
 const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent is stuck", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira",
   pull: "Pull request opened", merged: "Pull request merged", ready: "Pull request is ready for review", passed: "Checks passed", failed: "Checks failed", conflict: "Pull request conflicts", live: "Went live in production",
-  moved: "Status changed in Jira", "sent-back": "Bobot sent it back to the agent", nudged: "Bobot reminded the agent", checked: "Bobot checked the result" };
+  moved: "Status changed in Jira", news: "Bobot told the agent what changed", "sent-back": "Bobot sent it back to the agent", nudged: "Bobot reminded the agent", checked: "Bobot checked the result" };
 const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-bad-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill",
   pull: "bg-primary", ready: "bg-primary", merged: "bg-good-fill", passed: "bg-good-fill", live: "bg-good-fill", checked: "bg-good-fill", failed: "bg-bad-fill", conflict: "bg-bad-fill", "sent-back": "bg-warn-fill", nudged: "bg-warn-fill" };
 
@@ -212,7 +212,7 @@ function Code({ id }: { id: string }) {
 
 function Happened({ e, last, link }: { e: Event; last: boolean; link?: string }) {
   const [all, setAll] = useState(false);
-  const title = e.kind === "comment" ? `${e.who} commented` : e.kind === "given" ? `Given to ${e.who}` : ["started", "stuck", "finished", "note"].includes(e.kind) ? `${e.who} ${{ started: "started", stuck: "is stuck", finished: "finished", note: "wrote" }[e.kind]}` : TITLE[e.kind];
+  const title = e.kind === "comment" ? `${e.who} commented` : e.kind === "changed" ? `${e.who} changed the issue` : e.kind === "given" ? `Given to ${e.who}` : ["started", "stuck", "finished", "note"].includes(e.kind) ? `${e.who} ${{ started: "started", stuck: "is stuck", finished: "finished", note: "wrote" }[e.kind]}` : TITLE[e.kind];
   return (
     <li className="relative flex gap-3 pb-5 text-sm">
       {!last && <span aria-hidden className="absolute top-3 bottom-0 left-[4.5px] w-px bg-border" />}

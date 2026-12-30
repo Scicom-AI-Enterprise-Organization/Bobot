@@ -182,6 +182,11 @@ st.run("INSERT INTO news(task,ts,who,status,text) VALUES(44,?,'bobot','',?)", NO
 st.run("INSERT INTO verdicts VALUES(41,?,0,1,'','Review and merge pull request #58.',?)", facts.mark(WORK[0][7]), NOW - 22.5 * HOUR)
 st.run("INSERT INTO verdicts VALUES(40,?,0,1,'','',?)", facts.mark(WORK[4][7]), NOW - 111.9 * HOUR)
 settings.save({"jira_move_live": "Ready to review", "jira_move_started": True})
+for n, (ago, key, who, kind, field, was, now) in enumerate((
+        (0.4, "APP-221", "Priya Nair", "changed", "description", "The map stays white for about 20 seconds.\n|Phone|Seconds|\n|A12|21|", "The map stays white for about 20 seconds.\n|Phone|Seconds|\n|A12|21|\n|Moto G|34|"),
+        (1.3, "APP-219", "Farah Aziz", "comment", "", "", "Two more customers today, both with a unit number like 12/3."),
+        (3.2, "APP-217", "Daniel Lim", "changed", "priority", "Medium", "High"), (26, "APP-214", "Marcus Tan", "changed", "status", "In progress", "In review"))):
+    st.run("INSERT INTO notices(key,hid,ts,who,kind,field,was,now,seen,told) VALUES(?,?,?,?,?,?,?,?,?,1)", key, f"demo:{n}", NOW - ago * HOUR, who, kind, field, was, now, int(ago > 20))
 st.set_note("live_checks", {"example/parcel-app": {"command": ["kubectl", "-n", "parcel", "get", "pods"], "find": ""}})
 code._seen[("live", "example/parcel-app")] = (NOW, {"commit": "a90d2f1", "why": "", "checked": NOW})
 facts.state.update(github=True, at=NOW)

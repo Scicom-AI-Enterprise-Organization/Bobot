@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import agents, answers, commands, facts, inbox, insights, issue, jobs, learn, needs, pilot, reply, rules, settings, store, talk, tickets
+from . import agents, answers, commands, facts, inbox, insights, issue, jobs, learn, needs, news, pilot, reply, rules, settings, store, talk, tickets
 from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -89,7 +89,7 @@ def overview():
         "drafts": {r["status"]: r["n"] for r in st.all("SELECT status,COUNT(*) n FROM drafts GROUP BY status")},
         "chats": {r["policy"]: r["n"] for r in st.all("SELECT policy,COUNT(*) n FROM chats GROUP BY policy")},
         "answers": st.value("SELECT COUNT(*) FROM answers WHERE status IN ('waiting','failed','unsure')"),
-        "blocked": st.value("SELECT COUNT(*) FROM work WHERE status='blocked'"), "needs": len(needs.listed()),
+        "blocked": st.value("SELECT COUNT(*) FROM work WHERE status='blocked'"), "needs": len(needs.listed()), "news": news.listed()["unread"],
         "active": jobs.active(), "runs": st.all("SELECT * FROM runs ORDER BY id DESC LIMIT 8"),
         "settings": settings.load(), "working_hours": jobs.working_hours(), "style": bool(st.note("style")),
     }
@@ -197,6 +197,17 @@ def issue_move(key: str, body: Move):
     if body.always:
         settings.save({"jira_move_live": to})
     return {"to": to}
+
+
+@app.get("/api/news")
+def news_list():
+    return news.listed()
+
+
+@app.post("/api/news/seen")
+def news_seen():
+    news.seen()
+    return {"ok": True}
 
 
 @app.get("/api/home")

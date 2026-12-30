@@ -27,6 +27,7 @@
 
 - **One list of what waits for you:** a stuck agent, a decision, a pull request that is ready, replies to post. Everything else goes on by itself.
 - **Every unfinished issue, step by step:** agent, fix, pull request, checks, live, reply.
+- **News from your issues:** what other people changed or said in Jira, with what exactly changed in a description. The same news Jira sends to Teams, kept where the work is. A changed description also goes to the agent that has the issue.
 - **Who works for it,** since when and for how long. When an agent needs a command from you, its page has a Run button.
 - **Your work in numbers:** when you are active, who asks the most, how long issues take.
 

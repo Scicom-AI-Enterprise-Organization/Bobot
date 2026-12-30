@@ -5,7 +5,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import agents, answers, facts, settings, store, tickets
+from . import agents, answers, facts, news, settings, store, tickets
 from .ingest import jira
 
 COMMENT = re.compile(r"\n+Comment by ([^:\n]{1,80}): ")
@@ -45,6 +45,9 @@ def _events(m: dict, works: list[dict], a: dict | None) -> list[dict]:
             out.append({"ts": b["live"]["by"]["at"], "kind": "live", "who": "", "text": "", "task": None, "link": b["live"]["url"]})
     for f in store.state().all("SELECT * FROM feed WHERE key=? AND kind NOT IN ('pull','merged','live')", m["key"]):
         out.append({"ts": f["ts"], "kind": f["kind"], "who": "", "text": f["text"], "task": f["task"], "link": f["link"]})
+    for r in store.state().all("SELECT * FROM notices WHERE key=? AND kind='changed'", m["key"]):
+        text = "\n".join(("Added: " if line[0] == "+" else "Removed: ") + line[2:] for line in news.diff(r["was"], r["now"])) if r["field"] in news.LONG else f"From {r['was'] or 'nothing'} to {r['now'] or 'nothing'}"
+        out.append({"ts": r["ts"], "kind": "changed", "who": r["who"], "text": f"{r['field'].capitalize()}\n{text}", "task": None})
     if m.get("solved"):
         out.append({"ts": _at(m["solved"]), "kind": "closed", "who": "", "text": "", "task": None})
     return sorted((e for e in out if e["ts"]), key=lambda e: e["ts"])
