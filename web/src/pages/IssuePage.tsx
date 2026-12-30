@@ -11,9 +11,9 @@ import { plainText, RichText } from "./RichText";
 import { SayBox } from "./SayBox";
 import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
 
-type Event = { ts: number; kind: string; who: string; text: string; task: number | null };
+type Event = { ts: number; kind: string; who: string; text: string; task: number | null; link?: string };
 type Full = { key: string; title: string; status: string; type: string; priority: string; assignee: string; project: string; url: string; mine: boolean; closed: boolean; updated: number; raised: number | null; about: string;
-  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string; there: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean };
+  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string; there: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean; read: { at: number | null; why: string | null } };
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DAY = 86400;
 
@@ -45,10 +45,10 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
       <div className="grid items-start gap-page-gap lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>What happened</CardTitle></CardHeader>
-          <CardContent><ol className="flex flex-col">{[...i.events].reverse().map((e, n) => <Happened key={`${e.ts}${e.kind}${n}`} link={e.kind === "posted" ? i.answer?.posted || i.url : undefined} e={e} last={n === i.events.length - 1} />)}</ol></CardContent>
+          <CardContent><ol className="flex flex-col">{[...i.events].reverse().map((e, n) => <Happened key={`${e.ts}${e.kind}${n}`} link={e.kind === "posted" ? i.answer?.posted || i.url : e.link || undefined} e={e} last={n === i.events.length - 1} />)}</ol></CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>What Jira says</CardTitle></CardHeader>
+          <CardHeader><CardTitle>What Jira says</CardTitle><p className="text-xs text-muted-foreground">{i.read.why ? `Could not read Jira: ${i.read.why}` : i.read.at ? `Read from Jira ${ago(i.read.at)}` : i.connected ? "Reading Jira…" : "Jira is not connected"}</p></CardHeader>
           <CardContent className="flex flex-col gap-4 text-sm">
             <div className="break-words"><RichText text={i.about || "No description."} /></div>
             {i.comments.length > 0 && (

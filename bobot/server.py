@@ -149,6 +149,8 @@ def issues():
 @app.get("/api/jira/issue/{key}")
 def one_issue(key: str):
     out = issue.one(key)
+    if out:
+        issue.refresh(key)
     if not out:
         raise HTTPException(404, "Bobot has not read this issue")
     return out

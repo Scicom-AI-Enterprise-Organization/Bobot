@@ -637,7 +637,7 @@ def test_schedule(home, monkeypatch):
     assert "teams" not in jobs.due(noon + 12 * 3600)
     for job in ("local", "jira", "teams", "poll"):
         store.state().run("INSERT INTO runs(job,status,started) VALUES(?,?,?)", job, "done", noon)
-    assert jobs.due(noon + 60) == [] and jobs.due(noon + 660) == ["poll"]
+    assert jobs.due(noon + 60) == [] and jobs.due(noon + 660) == ["jira", "poll"]
 
 
 def test_a_restart_never_resends(chat):
@@ -1276,3 +1276,20 @@ def test_bobot_learns_from_a_reply_the_person_changed(home):
     row = store.state().one("SELECT * FROM answers")
     assert row["status"] == "posted" and row["text"] == "we check the accuracy next"
     assert "ok to close?" in answers._corrected() and "we check the accuracy next" in answers._corrected()
+
+
+def test_a_comment_the_person_wrote_in_jira_is_the_reply(desk, monkeypatch):
+    from bobot import answers, issue, store
+    from bobot.ingest import jira
+    monkeypatch.setattr(jira, "connected", lambda: True)
+
+    def there(at, who="me"):
+        c = {"id": "8", "author": {"displayName": "Me", "accountId": who}, "created": at, "body": "can you retry"}
+        jira.save({"key": "OPS-7", "fields": {"summary": "Login fails", "created": "2026-12-02T10:00:00.000+0800", "assignee": {"accountId": "me"}, "comment": {"comments": [c]}}}, "a.atlassian.net", "me")
+        answers.replied()
+        return store.state().one("SELECT status,text,url FROM answers")
+    answers.save("OPS-7", "a long draft", "")
+    assert there("2026-12-03T10:00:00.000+0800")["status"] == "waiting"  # older than the draft
+    assert there("2099-12-03T10:00:00.000+0800", "ben")["status"] == "waiting"  # not theirs
+    assert there("2099-12-03T10:00:00.000+0800") == {"status": "posted", "text": "can you retry", "url": "https://a.atlassian.net/browse/OPS-7?focusedCommentId=8"}
+    assert [e["kind"] for e in issue.one("OPS-7")["events"] if e["text"] == "can you retry"] == ["posted"]  # once, not twice

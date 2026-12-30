@@ -22,7 +22,9 @@ def _teams(p):
 
 
 def _jira(p):
-    return {"read": jira.sync(p), "learn": learn.learn_jira(p)}
+    read = jira.sync(p)
+    answers.replied()
+    return {"read": read, "learn": learn.learn_jira(p)}
 
 
 def _first(p):

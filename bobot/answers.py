@@ -1,6 +1,7 @@
 """Replies to Jira issues: Bobot writes them, the person reads and posts them. Nothing is posted without that click."""
 import json
 import time
+from datetime import datetime
 
 from . import code, engine, learn, settings, store, tickets
 from .ingest import jira
@@ -29,7 +30,7 @@ def _issues() -> list[dict]:
         day = (m.get("created") or "")[:10]
         if not m["url"].startswith(site) or not m.get("mine") or m.get("closed") or tickets.CLOSED.search(m["status"]) or day < cfg["jira_from"] or (cfg["jira_until"] and day > cfg["jira_until"]):
             continue
-        out.append({"id": r["id"], "key": m["key"], "title": r["title"], "url": m["url"], "state": m["status"], "asked": m.get("waiting"), "work": work.get(m["key"]), "answer": rows.get(m["key"])})
+        out.append({"id": r["id"], "key": m["key"], "title": r["title"], "url": m["url"], "state": m["status"], "asked": m.get("waiting"), "comments": m.get("comments") or [], "work": work.get(m["key"]), "answer": rows.get(m["key"])})
     return out
 
 
@@ -92,6 +93,19 @@ def _proof(i: dict) -> str:
     return ("\nWhere the code is:\n" + "\n".join(out) if out else "") + ("\nThis replaces your earlier comment, which gave no proof: " + engine.data("earlier", was) if was else "")
 
 
+def replied():
+    """The person wrote in Jira themselves after Bobot wrote a reply: theirs is the reply, and the older draft no longer waits."""
+    for i in _issues():
+        a = i["answer"]
+        if not a or a["status"] not in ("waiting", "failed") or a["fixes"]:
+            continue
+        own = next((c for c in reversed(i["comments"]) if c.get("me") and c.get("id")), None)
+        at = datetime.fromisoformat(own["at"]).timestamp() if own else 0
+        if at > a["updated"]:
+            store.state().change("UPDATE answers SET status='posted', text=?, url=?, why='', updated=? WHERE key=? AND updated=? AND status IN ('waiting','failed')",
+                                 own["text"], f"{i['url']}?focusedCommentId={own['id']}", at, i["key"], a["updated"])
+
+
 def reopen(key: str):
     """The person wants to correct a reply that is in Jira. It goes back to the ones that wait, and Post changes that comment."""
     if not store.state().change("UPDATE answers SET status='waiting', fixes=url, was=text, why='', updated=? WHERE key=? AND status='posted' AND url LIKE '%focusedCommentId=%'", time.time(), key):
@@ -120,6 +134,7 @@ def listed() -> list[dict]:
     out = []
     for i in _issues():
         a, w = i.pop("answer"), i.pop("work")
+        i.pop("comments")
         out.append({**i, "work": w and {k: w[k] for k in ("task", "session", "status")}, "text": "", "stands": "", "status": "none", "why": "", "updated": 0, "fixes": "", "was": "", **({k: a[k] for k in ("text", "stands", "status", "why", "updated", "fixes", "was")} if a else {}), "posted": a["url"] if a else ""})
     return out
 

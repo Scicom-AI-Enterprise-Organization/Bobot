@@ -182,12 +182,12 @@ def waiting_for(comments: list[dict], me: str) -> dict | None:
     return None
 
 
-def said(comments: list[dict]) -> list[dict]:
+def said(comments: list[dict], me: str = "") -> list[dict]:
     """Who wrote what and when, oldest first."""
-    return [{"who": (c.get("author") or {}).get("displayName", ""), "at": c.get("created") or "", "text": privacy.redact(plain(c.get("body")).strip())[:3000]} for c in comments[-60:]]
+    return [{"id": str(c.get("id", "")), "who": (c.get("author") or {}).get("displayName", ""), "me": bool(me) and (c.get("author") or {}).get("accountId") == me, "at": c.get("created") or "", "text": privacy.redact(plain(c.get("body")).strip())[:3000]} for c in comments[-60:]]
 
 
-READ = "jira_read_3"  # a new number reads everything once more: 2 added the dates, 3 the comments with theirs
+READ = "jira_read_4"  # a new number reads everything once more: 2 added the dates, 3 the comments with theirs, 4 which ones are the person's
 
 
 def dates(f: dict) -> dict:
@@ -215,9 +215,25 @@ def save(issue: dict, site: str, me: str = ""):
     meta = {"key": issue["key"], "status": name("status"), "type": name("issuetype"), "priority": name("priority"),
             "assignee": name("assignee", "displayName"), "project": name("project"), "url": f"https://{site}/browse/{issue['key']}",
             "mine": bool(me) and name("assignee", "accountId") == me, "closed": ((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done",
-            "waiting": waiting_for(comments, me) if me else None, "comments": said(comments), **dates(f)}
+            "waiting": waiting_for(comments, me) if me else None, "comments": said(comments, me), **dates(f)}
     store.kb("jira").put(f"jira:{issue['key']}", "issue", privacy.redact(f"{issue['key']} {f.get('summary', '')}"), privacy.redact(body),
                          name("project", "key") or issue["key"].split("-")[0], when, len(body), updated, meta)
+
+
+def _whole(issue: dict):
+    comment = issue["fields"].get("comment") or {}
+    if comment.get("total", 0) > len(comment.get("comments") or []):  # Jira gives only some of them
+        newest = _get(f"/rest/api/3/issue/{issue['key']}/comment", orderBy="-created", maxResults=100).get("comments") or []
+        comment["comments"] = newest[::-1]
+
+
+def read_one(key: str):
+    """One issue as it is in Jira now."""
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]+-\d+", key):
+        raise JiraError("That is not an issue key")
+    issue = _get(f"/rest/api/3/issue/{key}", fields=FIELDS)
+    _whole(issue)
+    save(issue, settings.load()["jira_site"], _get("/rest/api/3/myself").get("accountId", ""))
 
 
 def sync(progress=lambda text: None) -> dict:
@@ -234,10 +250,7 @@ def sync(progress=lambda text: None) -> dict:
     while True:
         out = _get("/rest/api/3/search/jql", jql=jql, fields=FIELDS, maxResults=100, **({"nextPageToken": page} if page else {}))
         for issue in out.get("issues", []):
-            comment = issue["fields"].get("comment") or {}
-            if comment.get("total", 0) > len(comment.get("comments") or []):  # a search gives only some of them
-                newest = _get(f"/rest/api/3/issue/{issue['key']}/comment", orderBy="-created", maxResults=100).get("comments") or []
-                comment["comments"] = newest[::-1]
+            _whole(issue)
             save(issue, cfg["jira_site"], me)
             n += 1
         progress(f"{n} issues")

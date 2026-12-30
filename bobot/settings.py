@@ -43,7 +43,7 @@ DEFAULTS = {
     "jira_enabled": True,
     "jira_site": "",   # such as company.atlassian.net
     "jira_email": "",
-    "jira_minutes": 60,
+    "jira_minutes": 10,
     "jira_from": "",   # work only on issues raised from this day, such as 2026-12-01
     "jira_until": "",  # until this day
     "jira_auto": False,  # give those issues to coding agents without asking
