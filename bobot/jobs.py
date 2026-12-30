@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import agents, answers, commands, engine, learn, reply, settings, store, tickets
+from . import agents, answers, commands, engine, learn, pilot, reply, settings, store, tickets
 from .ingest import jira, local, teams
 
 log = logging.getLogger("bobot")
@@ -74,9 +74,9 @@ def _style(p):
     return {"learned": bool(learn.learn_style(p, force=True))}
 
 
-JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style, "tickets": tickets.give, "answers": lambda p: answers.write(p, every=True)}
+JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style, "tickets": tickets.give, "answers": lambda p: answers.write(p, every=True), "check": pilot.check}
 TEAMS_JOBS = {"first", "teams", "poll"}
-NEEDS = {"first": ("jira", "local", "teams"), "local": ("local",), "teams": ("teams",), "jira": ("jira",), "poll": ("teams",), "style": ("style",), "tickets": ("tickets",), "answers": ("answers",)}
+NEEDS = {"first": ("jira", "local", "teams"), "local": ("local",), "teams": ("teams",), "jira": ("jira",), "poll": ("teams",), "style": ("style",), "tickets": ("tickets",), "answers": ("answers",), "check": ("check",)}
 
 
 def start(job: str, work=None) -> int:
@@ -156,7 +156,9 @@ def due(now: float, watch: Watch | None = None) -> list[str]:
         out.append("jira")
     if cfg["jira_auto"] and cfg["agents_enabled"] and since("tickets") > 300 and "tickets" not in active() and tickets.wanted(since("tickets") > 86400):
         out.append("tickets")
-    if cfg["jira_from"] and since("answers") > 900 and "answers" not in active() and answers.due():
+    if since("check") > 300 and "check" not in active() and pilot.due():
+        out.append("check")  # before a reply is written from a result
+    if cfg["jira_from"] and since("answers") > 300 and "answers" not in active() and answers.due():
         out.append("answers")
     if working_hours(now) and not TEAMS_JOBS & set(active()):
         if since("teams") > 86400:
@@ -167,10 +169,22 @@ def due(now: float, watch: Watch | None = None) -> list[str]:
     return out
 
 
+WATCH = Watch()
+
+
+def _look():
+    try:
+        pilot.look()
+    except Exception:
+        log.exception("look")
+
+
 def scheduler(stop: threading.Event):
-    watch, turn = Watch(), 0
+    watch, turn = WATCH, 0
     while not stop.wait(20):
         turn += 1
+        if turn % 9 == 2:  # GitHub and production are slow: beside everything else
+            threading.Thread(target=_look, daemon=True, name="look").start()
         if turn % 3 == 1 and settings.load()["agents_enabled"]:
             try:
                 agents.track()

@@ -18,7 +18,7 @@ from datetime import datetime
 os.environ["BOBOT_HOME"] = tempfile.mkdtemp(prefix="bobot-demo-")
 atexit.register(shutil.rmtree, os.environ["BOBOT_HOME"], ignore_errors=True)
 
-from bobot import agents, code, commands, engine, issue, jobs, rules, server, settings, store, talk  # noqa: E402
+from bobot import agents, code, commands, engine, facts, issue, jobs, needs, pilot, rules, server, settings, store, talk  # noqa: E402
 from bobot.ingest import jira, teams  # noqa: E402
 
 NOW, HOUR, DAY = time.time(), 3600, 86400
@@ -105,6 +105,7 @@ ABOUT = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "
     {"type": "tableRow", "content": [{"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": t}]}]} for t in r]} for r in (("Parcel", "Page says", "Should say"), ("PX-1042", "On its way", "Delivered"), ("PX-1077", "Packed", "On its way"))]}]}
 ticket("APP-214", "Tracking page shows an old status", "In review", 5, [("priya", 4.6, "Happens on the website and in the app."), ("farah", 2, "Support had 9 calls about this. Is there a fix we can tell them about?")], ABOUT, priority="High")
 ticket("APP-219", "Address form refuses unit numbers with a slash", "In progress", 3, [("farah", 1.5, "12 customers so far, for example 12/3.")], "The form says the address is not valid.")
+ticket("APP-217", "Search finds nothing for names with an apostrophe", "In progress", 4, [("daniel", 3.5, "For example O'Brien.")], "Searching a customer by name finds nobody when the name has an apostrophe.")
 ticket("APP-221", "Map is blank on slow phones", "To do", 2, [("priya", 1, "Two phones in the test round.")], "The map stays white for about 20 seconds.")
 ticket("APP-208", "Send a message when a parcel is late", "To do", 9, [("daniel", 6, "Which wording do we use? Aina decides.")], "Customers want to know before they call.", kind="Story")
 ticket("APP-203", "Receipt has the wrong time zone", "To do", 12, [("priya", 3, "Checked, it is right now.")], "Receipts show the time in London.")
@@ -116,6 +117,7 @@ for n in range(64):
 WORK = [(41, "falcon", "Jira APP-214: tracking page shows an old status", "done", 26, 25.8, 22.5,
          f"Fixed on branch fix/fresh-status, pull request {REPO}/pull/58.\n\nCause: the page kept each status for 24 hours.\nTests: 212 pass. 40 of 40 parcels show the right status, before it was 27 of 40.\nNot live yet: it waits for a review."),
         (42, "hawk", "Jira APP-219: address form refuses a slash", "doing", 2.4, 2.3, None, "Found it: the check allows only letters and numbers. Writing tests for 30 real address shapes now."),
+        (44, "wren", "Jira APP-217: search finds nothing for names with an apostrophe", "doing", 6, 5.9, None, "The search cut the name at the apostrophe. Fixed, pull request opened."),
         (43, "owl", "Jira APP-221: map is blank on slow phones", "blocked", 5, 4.9, 1.2, "The map loads all 4,000 stops at once. I have a fix that loads only what is on the screen.\n\nI need the test phones' numbers from you: run this and it lists them:\n! python3 tools/phones.py --list"),
         (40, "falcon", "Jira APP-203: receipt has the wrong time zone", "done", 74, 73.5, 72.4, "Already fixed in the release of last week. Three receipts checked."),
         (39, "wren", "Find why the night build is slow", "done", 98, 97, 92, "The pictures were built twice. 31 minutes before, 12 now.")]
@@ -150,12 +152,36 @@ for n, (folder, text) in enumerate([("parcel-app", "The app customers use to fol
         local.put(f"file:{folder}/{m}.md", "file", f"{folder}/note-{m}.md", text, folder, NOW - m * HOUR)
 
 # Nothing real is reached from here
+# What Bobot keeps about the code of each issue, and what it did by itself
+def pull(n, state="OPEN", draft=False, checks="passed", failed=(), hours=5.0):
+    return {"number": n, "url": f"{REPO}/pull/{n}", "state": state, "isDraft": draft, "baseRefName": "main", "headRefName": "", "head": "4be1c07a", "conflict": False, "checks": checks, "failed": list(failed),
+            "created": iso(hours * HOUR), "merged": iso((hours - 30) * HOUR) if state == "MERGED" else ""}
+
+
+def branch(name, commit, pulls, has=False):
+    return {"repo": "example/parcel-app", "branch": name, "url": f"{REPO}/tree/{name}", "commit": commit, "commit_url": f"{REPO}/commit/{commit}", "open_url": REPO, "also": [], "pulls": pulls,
+            "live": {"commit": "a90d2f1", "url": f"{REPO}/commit/a90d2f1", "checked": NOW, "command": "kubectl -n parcel get pods -o jsonpath={..image}", "has": has, "why": "",
+                     "by": {"repo": "example/deploy", "commit": "77c0e2a", "url": "https://github.com/example/deploy/commit/77c0e2a", "at": NOW - 3 * DAY}}}
+
+
+FACTS = {"APP-214": [branch("fix/fresh-status", "4be1c07", [pull(58, hours=23)])], "APP-219": [branch("fix/address-slash", "9d2e0b3", [pull(61, draft=True, checks="running", hours=0.9)])],
+         "APP-217": [branch("fix/search-apostrophe", "c41aa90", [pull(60, checks="failed", failed=["Pytest"], hours=2.6)])], "APP-203": [branch("fix/receipt-time", "a90d2f1", [pull(52, state="MERGED", hours=110)], has=True)]}
+for key, branches in FACTS.items():
+    st.run("INSERT INTO facts VALUES(?,?,?)", key, json.dumps(branches), NOW)
+BACK = "Your pull request is not ready: these checks failed: Pytest. Fix it on the same branch, test it and push. Do not merge it."
+for ago, key, kind, text, n, task in ((22.6, "APP-214", "passed", "Checks passed on #58", 58, None), (22.5, "APP-214", "checked", "Bobot read the result of falcon against your rules: complete", 0, 41),
+                                     (2.6, "APP-217", "pull", "Pull request #60 was opened", 60, None), (2.2, "APP-217", "failed", "Checks failed on #60: Pytest", 60, None), (2.1, "APP-217", "sent-back", BACK, 0, 44),
+                                     (0.9, "APP-219", "pull", "Pull request #61 was opened", 61, None)):
+    st.run("INSERT INTO feed(ts,key,kind,text,link,task,mark) VALUES(?,?,?,?,?,?,'')", NOW - ago * HOUR, key, kind, text, f"{REPO}/pull/{n}" if n else "", task)
+st.run("INSERT INTO news(task,ts,who,status,text) VALUES(44,?,'bobot','',?)", NOW - 2.1 * HOUR, BACK)
+st.run("INSERT INTO verdicts VALUES(41,?,0,1,'','Review and merge pull request #58.',?)", facts.mark(WORK[0][7]), NOW - 22.5 * HOUR)
+st.set_note("live_checks", {"example/parcel-app": {"command": ["kubectl", "-n", "parcel", "get", "pods"], "find": ""}})
+code._seen[("live", "example/parcel-app")] = (NOW, {"commit": "a90d2f1", "why": "", "checked": NOW})
+facts.state.update(github=True, at=NOW)
+jobs.WATCH.count = 0
+
 SESSIONS = [{"id": "", "name": n, "num": i, "agent": a, "status": s, "folder": f"/home/aina/{f}", "model": m, "goal": g, "last_seen": iso(60 * i)} for i, (n, a, s, f, m, g) in enumerate([
     ("falcon", "claude", "idle", "parcel-app", "claude-opus-5-6", ""), ("hawk", "claude", "busy", "parcel-app-form", "claude-opus-5-6", "The address form takes every real address"), ("owl", "claude", "idle", "parcel-app-map", "claude-opus-5-6", ""), ("wren", "codex", "busy", "night-build", "", "The night build takes under 10 minutes")], 1)]
-BRANCH = {"repo": "example/parcel-app", "branch": "fix/fresh-status", "url": f"{REPO}/tree/fix/fresh-status", "commit": "4be1c07", "commit_url": f"{REPO}/commit/4be1c07", "open_url": REPO, "also": [],
-          "pulls": [{"number": 58, "url": f"{REPO}/pull/58", "state": "OPEN", "isDraft": False, "baseRefName": "main"}],
-          "live": {"commit": "a90d2f1", "url": f"{REPO}/commit/a90d2f1", "checked": NOW, "command": "kubectl -n parcel get pods -o jsonpath={..image}", "has": False, "by": {"repo": "example/deploy", "commit": "77c0e2a", "url": "https://github.com/example/deploy/commit/77c0e2a", "at": NOW - 4 * DAY}}}
-
 
 def off(*_a, **_k):
     raise ValueError("This is a demo: nothing is sent and nothing runs")
@@ -165,7 +191,8 @@ engine.ask = teams.unread_count = jira._get = jira.save_token = agents._call = a
 jobs.scheduler, jobs.working_hours = lambda stop: None, lambda *_: True
 jira.connected, issue.refresh, talk.read = lambda: True, lambda key: issue._read.update({key: {"at": time.time(), "why": ""}}), lambda *_a, **_k: []
 agents.sessions, agents.track = lambda: SESSIONS, lambda: None
-code.of = lambda tasks: [BRANCH] if 41 in tasks else []
+pilot.soon = pilot.look = lambda *_a: None
+needs.PLIST = type("There", (), {"exists": lambda self: True})()
 
 if __name__ == "__main__":
     import uvicorn

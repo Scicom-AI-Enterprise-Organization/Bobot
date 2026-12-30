@@ -8,7 +8,7 @@ export type Run = { id: number; job: string; status: "running" | "done" | "faile
 export type Settings = Record<string, string | number | boolean | string[] | number[]>;
 export type Stats = { items: number; entities: number; edges: number; groups: number; newest: number | null };
 export type Overview = {
-  blocked: number; answers: number; me: string; sources: Record<Source, Stats>; folders: number; kept_private: number; messages: number;
+  blocked: number; answers: number; needs: number; me: string; sources: Record<Source, Stats>; folders: number; kept_private: number; messages: number;
   drafts: Record<string, number>; chats: Record<string, number>; active: string[]; runs: Run[]; settings: Settings; working_hours: boolean; style: boolean;
 };
 export type Policy = "ignore" | "draft" | "auto";
@@ -131,7 +131,7 @@ export async function act<T>(work: Promise<T>): Promise<T | undefined> {
 }
 
 export const JOB_NAME: Record<string, string> = {
-  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground", tickets: "Give issues to agents", answers: "Write Jira replies",
+  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground", tickets: "Give issues to agents", answers: "Write Jira replies", check: "Check agents' results",
 };
 export const jobName = (job: string) => JOB_NAME[job] ?? job.charAt(0).toUpperCase() + job.slice(1);
 

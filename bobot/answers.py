@@ -3,7 +3,7 @@ import json
 import time
 from datetime import datetime
 
-from . import code, engine, learn, settings, store, tickets
+from . import engine, facts, learn, settings, store, tickets
 from .ingest import jira
 from .learn import TEXT, obj
 
@@ -14,11 +14,11 @@ WRITE = """You write Jira comments for one person, in their own style, for them 
 - text: the comment, one to three short sentences. Answer what the last comment asked, if it asked something.
 Say only what the issue or the agent's result says. A fix on a branch is not live: say that it is not deployed yet. Never say that something was tested, released or closed when that is not written.
 Never say only that something is fixed: give the proof in the same comment. Under "where the code is" stands what was looked up just now. When the fix waits for a pull request, put its address. When it is live, say so, how it was checked with the numbers from the result, and put the address of the live commit and of the commit that put it live. When there is neither, say how it was tested and what it waits for. Write addresses out in full, and only ones that are given to you.
-Say what is not fixed. No branch names, file names, agents or tools in the words: the readers are testers and managers. Do not promise a date. Do not start with a name: this is plain text, so an @ reaches nobody."""
+Say what is not fixed. No branch names, file names, agents or tools in the words: the readers are testers and managers. When the person has commented in the issue already, do not repeat what they said: say only what is new since. Do not promise a date. Do not start with a name: this is plain text, so an @ reaches nobody."""
 MOST = 12
 
 
-def _issues() -> list[dict]:
+def issues() -> list[dict]:
     """The person's open issues in the chosen dates, with what an agent did and the reply so far."""
     cfg, work = settings.load(), tickets.progress()
     if not cfg["jira_from"]:
@@ -35,18 +35,31 @@ def _issues() -> list[dict]:
 
 
 def _news(i: dict) -> bool:
-    """Whether something happened that the reply does not know yet: an agent finished, or someone mentioned the person."""
+    """Whether something happened that the reply does not know yet: an agent finished, the code moved on, or someone mentioned the person."""
     a, w = i["answer"], i["work"] or {}
     if a and a["status"] in ("posting", "unsure"):
         return False
     if w.get("status") in ("todo", "doing"):
         return False  # its result comes soon
+    if w.get("status") == "done" and not _checked(w):
+        return False  # first Bobot reads the result against the person's rules
     finished = w.get("status") == "done" and (not a or (w.get("ended") or 0) > a["updated"])
-    return finished or bool(i["asked"] and (not a or i["asked"]["id"] != a["comment"]))
+    now = facts.sig(facts.get(i["key"]))  # a pull request was opened or merged, or the fix went live
+    moved = bool(a and now and a["status"] in ("waiting", "failed", "posted", "none") and now != a["proof"])
+    return finished or moved or bool(i["asked"] and (not a or i["asked"]["id"] != a["comment"]))
+
+
+def _checked(w: dict) -> bool:
+    """In automatic mode a finished result is checked before a reply is written from it. Half an hour is the longest a reply waits for that."""
+    cfg, ended = settings.load(), w.get("ended") or 0
+    if not (cfg["autopilot"] and cfg["jira_auto"] and cfg["agents_enabled"]) or ended <= facts.since() or time.time() - ended > 1800:
+        return True
+    v = store.state().one("SELECT mark,complete,rounds FROM verdicts WHERE task=?", w.get("task"))
+    return bool(v and v["mark"] == facts.mark(w.get("note")) and (v["complete"] or v["rounds"] >= facts.ROUNDS))
 
 
 def due() -> bool:
-    return any(_news(i) for i in _issues())
+    return any(_news(i) for i in issues())
 
 
 def save(key: str, text: str, stands: str, status: str = "waiting", comment: str = ""):
@@ -55,18 +68,18 @@ def save(key: str, text: str, stands: str, status: str = "waiting", comment: str
 
 def write(progress=lambda text: None, key: str = "", every: bool = False) -> dict:
     """Write what is missing. For one issue when the person asks for it again."""
-    issues = [i for i in _issues() if (i["answer"] or {}).get("status") not in ("posting", "unsure") and (i["key"] == key if key else _news(i) or (every and not i["answer"]))][:MOST]
-    if not issues:
+    todo = [i for i in issues() if (i["answer"] or {}).get("status") not in ("posting", "unsure") and (i["key"] == key if key else _news(i) or (every and not i["answer"]))][:MOST]
+    if not todo:
         return {"written": 0}
-    progress(f"Writing {len(issues)} replies")
+    progress(f"Writing {len(todo)} replies")
     kb = store.kb("jira")
-    before = {i["key"]: (i["answer"] or {}).get("updated") for i in issues}
+    before = {i["key"]: (i["answer"] or {}).get("updated") for i in todo}
     text = "\n\n".join(f"Issue {i['key']}\n" + engine.data("issue", (kb.text(i["id"]) or i["title"])[-5000:]) +
-                       (f"\nWhat agents that worked on it say, oldest first (now: {i['work']['status']}):\n" + "\n".join(engine.data("result", n[:3500]) for n in (i["work"].get("results") or [i["work"]["note"] or i["work"]["why"]])[-4:]) if i["work"] else "\nNo agent worked on it.") + _proof(i) for i in issues)
+                       (f"\nWhat agents that worked on it say, oldest first (now: {i['work']['status']}):\n" + "\n".join(engine.data("result", n[:3500]) for n in (i["work"].get("results") or [i["work"]["note"] or i["work"]["why"]])[-4:]) if i["work"] else "\nNo agent worked on it.") + _proof(i) for i in todo)
     out = engine.ask(f"How the person writes:\n{learn.style_text()}\n\n{_corrected()}{text}", ANSWERS, WRITE, ())
     got = {a["key"]: a for a in out["answers"]}
     n = 0
-    for i in issues:
+    for i in todo:
         a = got.get(i["key"]) or {"text": "", "stands": "", "needs_reply": False}
         wanted = bool(a["text"].strip()) and (a["needs_reply"] or bool(key))
         # Only over the version that was read: it may be posted or put aside meanwhile
@@ -75,37 +88,29 @@ def write(progress=lambda text: None, key: str = "", every: bool = False) -> dic
             kept = st.change("INSERT OR IGNORE INTO answers(text,stands,status,comment,updated,key,url,why) VALUES(?,?,?,?,?,?,'','')", *new)
         else:
             kept = st.change("UPDATE answers SET text=?,stands=?,status=?,comment=?,updated=?,url='',why='' WHERE key=? AND updated=? AND status NOT IN ('posting','unsure')", *new, before[i["key"]])
+        if kept:
+            st.run("UPDATE answers SET proof=? WHERE key=?", facts.sig(facts.get(i["key"])), i["key"])
         n += bool(wanted and kept)
     return {"written": n}
 
 
 def _proof(i: dict) -> str:
-    """Where the fix is, looked up now, so a reply can show it."""
-    out = []
-    for b in code.of((i["work"] or {}).get("tasks") or []):
-        out += [f"Pull request, {'merged' if p['state'] == 'MERGED' else 'draft, not merged' if p['isDraft'] else p['state'].lower() + ', not merged'}: {p['url']}" for p in b["pulls"] or []]
-        n = b["live"]
-        if n and n["has"] is not None:
-            out.append(f"Live in production, asked of the running service: {b['commit_url']}" if n["has"] else "Not live: production runs an older version")
-            if n["has"] and n["by"]:
-                out.append(f"Put live by this commit of the deployment: {n['by']['url']}")
-        elif not b["pulls"]:
-            out.append(f"On a branch, no pull request. Not known whether it is live: {b['commit_url']}")
-    was = (i["answer"] or {}).get("was")
+    """Where the fix is, as it was looked up, so a reply can show it."""
+    out, was = facts.lines(facts.get(i["key"])), (i["answer"] or {}).get("was")
     return ("\nWhere the code is:\n" + "\n".join(out) if out else "") + ("\nThis replaces your earlier comment, which gave no proof: " + engine.data("earlier", was) if was else "")
 
 
 def replied():
     """The person wrote in Jira themselves after Bobot wrote a reply: theirs is the reply, and the older draft no longer waits."""
-    for i in _issues():
+    for i in issues():
         a = i["answer"]
         if not a or a["status"] not in ("waiting", "failed") or a["fixes"]:
             continue
         own = next((c for c in reversed(i["comments"]) if c.get("me") and c.get("id")), None)
         at = datetime.fromisoformat(own["at"]).timestamp() if own else 0
         if at > a["updated"]:
-            store.state().change("UPDATE answers SET status='posted', text=?, url=?, why='', updated=? WHERE key=? AND updated=? AND status IN ('waiting','failed')",
-                                 own["text"], f"{i['url']}?focusedCommentId={own['id']}", at, i["key"], a["updated"])
+            store.state().change("UPDATE answers SET status='posted', text=?, url=?, why='', updated=?, proof=? WHERE key=? AND updated=? AND status IN ('waiting','failed')",
+                                 own["text"], f"{i['url']}?focusedCommentId={own['id']}", at, facts.sig(facts.get(i["key"])), i["key"], a["updated"])
 
 
 def reopen(key: str):
@@ -134,7 +139,7 @@ def _corrected() -> str:
 def listed() -> list[dict]:
     """For the page: every issue in the dates and its reply."""
     out = []
-    for i in _issues():
+    for i in issues():
         a, w = i.pop("answer"), i.pop("work")
         i.pop("comments")
         out.append({**i, "work": w and {k: w[k] for k in ("task", "session", "status")}, "text": "", "stands": "", "status": "none", "why": "", "updated": 0, "fixes": "", "was": "", **({k: a[k] for k in ("text", "stands", "status", "why", "updated", "fixes", "was")} if a else {}), "posted": a["url"] if a else ""})
@@ -148,7 +153,7 @@ def post(key: str, text: str, updated: float) -> dict:
         raise ValueError("The reply is empty")
     if not jira.connected():
         raise jira.JiraError("Connect Jira first")
-    if key not in {i["key"] for i in _issues()}:
+    if key not in {i["key"] for i in issues()}:
         raise ValueError(f"{key} is not one of your open issues in these dates")
     before, old = _text(key), st.one("SELECT fixes,was FROM answers WHERE key=?", key) or {"fixes": "", "was": ""}
     if not st.change("UPDATE answers SET status='posting', text=?, updated=? WHERE key=? AND updated=? AND status IN ('waiting','failed')", text, time.time(), key, updated):

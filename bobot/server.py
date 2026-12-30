@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import agents, answers, code, commands, inbox, insights, issue, jobs, learn, reply, rules, settings, store, talk, tickets
+from . import agents, answers, commands, facts, inbox, insights, issue, jobs, learn, needs, pilot, reply, rules, settings, store, talk, tickets
 from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -89,7 +89,7 @@ def overview():
         "drafts": {r["status"]: r["n"] for r in st.all("SELECT status,COUNT(*) n FROM drafts GROUP BY status")},
         "chats": {r["policy"]: r["n"] for r in st.all("SELECT policy,COUNT(*) n FROM chats GROUP BY policy")},
         "answers": st.value("SELECT COUNT(*) FROM answers WHERE status IN ('waiting','failed','unsure')"),
-        "blocked": st.value("SELECT COUNT(*) FROM work WHERE status='blocked'"),
+        "blocked": st.value("SELECT COUNT(*) FROM work WHERE status='blocked'"), "needs": len(needs.listed()),
         "active": jobs.active(), "runs": st.all("SELECT * FROM runs ORDER BY id DESC LIMIT 8"),
         "settings": settings.load(), "working_hours": jobs.working_hours(), "style": bool(st.note("style")),
     }
@@ -142,7 +142,13 @@ def folders(parent: str = ""):
 @app.get("/api/jira")
 def issues():
     work, said = tickets.progress(), {r["key"]: {"status": r["status"], "stands": r["stands"], "url": r["url"]} for r in store.state().all("SELECT key,status,stands,url FROM answers")}
-    return [{**(m := json.loads(r["meta"])), "comments": None, "id": r["id"], "title": r["title"], "updated": r["mtime"], "agent": work.get(m.get("key")), "answer": said.get(m.get("key"))}
+    code, checks = facts.every(), {r["task"]: r for r in store.state().all("SELECT task,mark,complete,missing,person,rounds FROM verdicts")}
+
+    def check(p):
+        v = p and checks.get(p.get("task"))
+        return v if v and v["mark"] == facts.mark(p.get("note")) else None
+    return [{**(m := json.loads(r["meta"])), "comments": None, "id": r["id"], "title": r["title"], "updated": r["mtime"], "agent": work.get(m.get("key")), "answer": said.get(m.get("key")),
+             "code": code.get(m.get("key")) or [], "check": check(work.get(m.get("key")))}
             for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC LIMIT 1000")]
 
 
@@ -163,7 +169,13 @@ def jira_connected():
 
 @app.get("/api/jira/issue/{key}/code")
 def issue_code(key: str):
-    return code.of((tickets.progress().get(key) or {}).get("tasks") or [])
+    pilot.soon(key)  # what is kept is given at once, and looked up again beside the page
+    return facts.get(key)
+
+
+@app.get("/api/home")
+def home():
+    return needs.home()
 
 
 @app.get("/api/jira/answers")

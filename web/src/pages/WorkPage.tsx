@@ -22,7 +22,7 @@ export function WorkPage({ task }: { task: string }) {
   // The card, and the agent's own window: the same news is often in both, so the note is folded when the agent wrote to the person right after it
   const said = [
     ...w.news.map((n) => ({ mine: n.who === "you", ts: n.ts, text: n.text, fold: n.who !== "you" && w.talk.some((t) => !t.me && t.ts >= n.ts && t.ts - n.ts < 180),
-      who: n.who === "you" ? (n.status === "done" ? "You marked it as finished" : "You") : `${n.who} ${n.text && n.status === "doing" ? "wrote" : DID[n.status] ?? "wrote"}` })),
+      who: n.who === "you" ? (n.status === "done" ? "You marked it as finished" : "You") : n.who === "bobot" ? "Bobot, by itself, wrote" : `${n.who} ${n.text && n.status === "doing" ? "wrote" : DID[n.status] ?? "wrote"}` })),
     ...w.talk.map((t) => ({ mine: t.me, ts: t.ts, text: t.text, fold: false, who: t.me ? `You, in ${w.session}'s own window` : `${w.session}, in its own window` })),
   ].sort((a, b) => a.ts - b.ts);
   const told = w.status === "todo" && w.news[w.news.length - 1]?.who === "you";

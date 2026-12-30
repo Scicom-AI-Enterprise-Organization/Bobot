@@ -48,9 +48,13 @@ CREATE TABLE IF NOT EXISTS news(id INTEGER PRIMARY KEY, task INTEGER, ts REAL, w
 CREATE INDEX IF NOT EXISTS news_task ON news(task);
 CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY, text TEXT, scope TEXT, active INTEGER DEFAULT 1, created REAL);
 CREATE TABLE IF NOT EXISTS branches(task INTEGER, repo TEXT, name TEXT, folder TEXT, PRIMARY KEY(task,repo,name));
+CREATE TABLE IF NOT EXISTS facts(key TEXT PRIMARY KEY, data TEXT, checked REAL);
+CREATE TABLE IF NOT EXISTS feed(id INTEGER PRIMARY KEY, ts REAL, key TEXT, kind TEXT, text TEXT, link TEXT DEFAULT '', task INTEGER, mark TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS feed_ts ON feed(ts);
+CREATE TABLE IF NOT EXISTS verdicts(task INTEGER PRIMARY KEY, mark TEXT, rounds INTEGER DEFAULT 0, complete INTEGER, missing TEXT DEFAULT '', person TEXT DEFAULT '', ts REAL);
 CREATE TABLE IF NOT EXISTS commands(id INTEGER PRIMARY KEY, task INTEGER, command TEXT, status TEXT, output TEXT, code INTEGER, started REAL, ended REAL);
 CREATE TABLE IF NOT EXISTS corrections(key TEXT PRIMARY KEY, before TEXT, after TEXT, created REAL);
-CREATE TABLE IF NOT EXISTS answers(key TEXT PRIMARY KEY, text TEXT, stands TEXT, status TEXT, comment TEXT, url TEXT, why TEXT, updated REAL, fixes TEXT DEFAULT '', was TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS answers(key TEXT PRIMARY KEY, text TEXT, stands TEXT, status TEXT, comment TEXT, url TEXT, why TEXT, updated REAL, fixes TEXT DEFAULT '', was TEXT DEFAULT '', proof TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS tickets(key TEXT PRIMARY KEY, task INTEGER, why TEXT DEFAULT '', created REAL);
 CREATE TABLE IF NOT EXISTS notes(key TEXT PRIMARY KEY, value TEXT, updated REAL);
 """
@@ -276,6 +280,8 @@ class State(DB):
             if "fixes" not in {c["name"] for c in self.all("PRAGMA table_info(answers)")}:
                 self.run("ALTER TABLE answers ADD COLUMN fixes TEXT DEFAULT ''")
                 self.run("ALTER TABLE answers ADD COLUMN was TEXT DEFAULT ''")
+            if "proof" not in {c["name"] for c in self.all("PRAGMA table_info(answers)")}:
+                self.run("ALTER TABLE answers ADD COLUMN proof TEXT DEFAULT ''")
             if "looked_ts" not in {c["name"] for c in self.all("PRAGMA table_info(chats)")}:  # made by an older Bobot: what is there is not new
                 self.run("ALTER TABLE chats ADD COLUMN looked_ts INTEGER DEFAULT 0")
                 self.run("UPDATE chats SET looked_ts=last_ts WHERE id NOT IN (SELECT chat FROM drafts WHERE status IN ('waiting','failed','unsure'))")

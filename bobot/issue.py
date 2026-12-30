@@ -5,7 +5,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import agents, answers, store, tickets
+from . import agents, answers, facts, store, tickets
 from .ingest import jira
 
 COMMENT = re.compile(r"\n+Comment by ([^:\n]{1,80}): ")
@@ -28,6 +28,8 @@ def _events(m: dict, works: list[dict], a: dict | None) -> list[dict]:
         out.append({"ts": w["given"], "kind": "given", "who": w["session"], "text": w["title"], "task": w["task"]})
         begun = False
         for n in w["news"]:
+            if n["who"] == "bobot":
+                continue  # kept with what Bobot did by itself, below
             kind = "you" if n["who"] == "you" else {"blocked": "stuck", "done": "finished"}.get(n["status"]) or ("note" if begun and n["text"] else "started")
             if kind == "started" and begun:
                 continue
@@ -35,9 +37,23 @@ def _events(m: dict, works: list[dict], a: dict | None) -> list[dict]:
             out.append({"ts": n["ts"], "kind": kind, "who": n["who"], "text": n["text"], "task": w["task"]})
     if a and a["updated"] and a["status"] in ("waiting", "failed", "unsure", "posting", "posted"):
         out.append({"ts": a["updated"], "kind": "posted" if a["status"] == "posted" else "reply", "who": "", "text": a["text"], "task": None})
+    for b in facts.get(m["key"]):
+        for p in b["pulls"] or []:
+            out.append({"ts": _at(p["created"]), "kind": "pull", "who": "", "text": f"#{p['number']} into {p['baseRefName']}", "task": None, "link": p["url"]})
+            out.append({"ts": _at(p["merged"]), "kind": "merged", "who": "", "text": f"#{p['number']} into {p['baseRefName']}", "task": None, "link": p["url"]})
+        if (b["live"] or {}).get("has") and b["live"].get("by"):
+            out.append({"ts": b["live"]["by"]["at"], "kind": "live", "who": "", "text": "", "task": None, "link": b["live"]["url"]})
+    for f in store.state().all("SELECT * FROM feed WHERE key=? AND kind NOT IN ('pull','merged','live')", m["key"]):
+        out.append({"ts": f["ts"], "kind": f["kind"], "who": "", "text": f["text"], "task": f["task"], "link": f["link"]})
     if m.get("solved"):
         out.append({"ts": _at(m["solved"]), "kind": "closed", "who": "", "text": "", "task": None})
     return sorted((e for e in out if e["ts"]), key=lambda e: e["ts"])
+
+
+def _verdict(now: dict | None) -> dict | None:
+    """What Bobot found when it read the newest result against the person's rules."""
+    v = now and now.get("task") and store.state().one("SELECT mark,complete,missing,person,rounds,ts FROM verdicts WHERE task=?", now["task"])
+    return v if v and v["mark"] == facts.mark(now.get("note")) else None
 
 
 _read: dict[str, dict] = {}
@@ -79,4 +95,4 @@ def one(key: str) -> dict | None:
     return {**{k: m.get(k) for k in ("key", "status", "type", "priority", "assignee", "project", "url", "mine", "closed")}, "id": row["id"], "title": row["title"], "updated": row["mtime"], "raised": _at(m.get("created") or ""),
             "about": parts[0].strip()[:8000], "comments": m.get("comments") or old, "agent": now and {k: now[k] for k in ("task", "session", "status", "note", "why", "there")},
             "work": [{k: w[k] for k in ("task", "session", "title", "status", "note", "given", "started", "ended")} for w in works],
-            "answer": a, "events": _events(m, works, a), "connected": jira.connected(), "read": {k: (_read.get(key) or {}).get(k) for k in ("at", "why")}}
+            "answer": a, "events": _events(m, works, a), "connected": jira.connected(), "check": _verdict(now), "read": {k: (_read.get(key) or {}).get(k) for k in ("at", "why")}}

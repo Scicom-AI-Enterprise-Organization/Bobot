@@ -2,10 +2,13 @@
 
 An agent that runs on your own computer, learns how you work and write, and drafts your Microsoft Teams replies in your style.
 
-![The Replies page: every chat once, with the reply Bobot wrote and what it looked up](docs/images/replies.png)
+![The Overview page: what waits for you, and every issue step by step from the agent to your reply](docs/images/overview.png)
 
 <sub>All pictures show invented people, chats and issues.</sub>
 
+- **One list of what waits for you:** a stuck agent, a decision, a pull request that is ready, replies to post. Everything else goes on by itself.
+- **Every issue step by step:** agent, fix, pull request, checks, live in production, reply. Looked up from GitHub and from the running service every few minutes, never taken from what an agent says.
+- **Checks the agents' work by itself:** it reads each finished result against your rules and sends back what is missing, tells an agent when its pull request conflicts or fails its checks, and reminds one that stopped half-way. Replies are written only from a result that was checked, and written again when the code moves on.
 - **Learns from three places, kept apart:** this computer, Teams and Jira. Each has its own knowledge base in its own file.
 - **Answers like you:** it studies the messages you wrote and keeps a style you can read and edit.
 - **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
@@ -27,10 +30,10 @@ An agent that runs on your own computer, learns how you work and write, and draf
 | | |
 | --- | --- |
 | ![Jira](docs/images/jira.png) **Jira**: your issues, what Bobot did for each, and what needs you | ![One issue](docs/images/issue.png) **One issue**: how far it is, its pull request, and what production runs |
-| ![Jira replies](docs/images/jira-replies.png) **Jira replies**: read each one, change it, post it | ![Agents](docs/images/agents.png) **Agents**: who works for Bobot, and for how long |
-| ![An agent's work](docs/images/agent.png) **An agent's work**: what it says, and a Run button when it needs a command from you | ![Insights](docs/images/insights.png) **Insights**: when you are active, who asks the most, how long issues take |
-| ![Knowledge](docs/images/knowledge.png) **Knowledge**: what it learned, apart for this computer, Teams and Jira | ![People and chats](docs/images/people.png) **People and chats**: ignore, draft or automatic, for each chat |
-| ![Your style](docs/images/style.png) **Your style**: how you write, and a playground to try it | ![Rules](docs/images/rules.png) **Rules**: what you always want |
+| ![Jira replies](docs/images/jira-replies.png) **Jira replies**: read each one, change it, post it | ![Replies](docs/images/replies.png) **Replies**: every Teams chat once, with the reply Bobot wrote and what it looked up |
+| ![Agents](docs/images/agents.png) **Agents**: who works for Bobot, and for how long | ![An agent's work](docs/images/agent.png) **An agent's work**: what it says, and a Run button when it needs a command from you |
+| ![Insights](docs/images/insights.png) **Insights**: when you are active, who asks the most, how long issues take | ![Knowledge](docs/images/knowledge.png) **Knowledge**: what it learned, apart for this computer, Teams and Jira |
+| ![People and chats](docs/images/people.png) **People and chats**: ignore, draft or automatic, for each chat | ![Your style](docs/images/style.png) **Your style**: how you write, and a playground to try it |
 
 ## Install
 
@@ -85,7 +88,8 @@ flowchart LR
 - **Chats do not leak into each other.** An automatic reply can search only its own chat, and is written without the examples of your style, which quote other chats. A draft may use other chats and Jira, and says which chats it used.
 - **Never read:** password and key files, hidden folders, and personal papers such as bank statements, payslips and IDs. Keys and passwords found inside other files are removed before anything is stored. This works by names and patterns, so add your own words in Settings if you keep other private things.
 - **What you approve is what is sent, once.** If the draft was rewritten, or anyone wrote in the chat meanwhile, you included, nothing goes out. If Bobot cannot tell whether a message went out, it says so and does not try again.
-- **Handing work to an agent always takes your click.**
+- **Agents get work without your click only after you turn on "Solve my issues by itself".** Then Bobot also writes to them by itself: what is missing in a result (at most twice), a pull request that broke, a reminder when one is idle. After four such messages about one piece of work it stops and the work comes to you. Every message is kept on the issue's page.
+- **Bobot itself never merges, deploys or posts in Jira.** Agents do what your rules allow them, and a Jira reply goes out only when you press Post.
 - The dashboard listens on this computer only, needs a key that `bobot open` gives your browser, and refuses requests from other websites. Everything is stored in `~/.bobot`, which only you can open. What the agents read is sent to Claude, or to Codex if you choose it, under your account.
 
 ## Good to know
@@ -122,7 +126,8 @@ flowchart LR
 | `bobot/insights.py` | The numbers on the Insights page |
 | `bobot/agents.py` | agent-agent |
 | `bobot/jobs.py`, `bobot/server.py` | The scheduler and the dashboard's API |
-| `bobot/code.py` | Looks up the branch, the pull request and what production runs |
+| `bobot/code.py`, `bobot/facts.py` | Look up the branch, the pull request, its checks and what production runs, and keep that fresh |
+| `bobot/pilot.py`, `bobot/needs.py` | What Bobot does by itself between agents and you, and the list of what waits for you |
 | `web/` | The dashboard |
 | `docs/demo.py` | A Bobot with invented data that reaches nobody, for trying a page |
 

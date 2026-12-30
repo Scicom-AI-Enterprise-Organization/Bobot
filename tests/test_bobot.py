@@ -1059,6 +1059,16 @@ def test_the_code_of_an_issue_is_looked_up(home, monkeypatch, tmp_path):
     code._seen.clear()
     st.set_note("live_checks", {"team/app": {"command": ["false"], "find": "image:([0-9a-f]+)"}})
     assert code.of([9])[0]["live"]["has"] is None
+    # A pull request that was published through GitHub has no branch in a folder here: it is shown from GitHub alone
+    code._seen.clear()
+    st.run("INSERT INTO work VALUES(10,'falcon','Jira OPS-7: again','done','See https://github.com/team/app/pull/4',3,3,4)")
+    api = {"number": 4, "url": "https://github.com/team/app/pull/4", "state": "OPEN", "isDraft": True, "baseRefName": "main", "headRefName": "fix/api", "headRefOid": "f" * 40, "mergeable": "MERGEABLE", "statusCheckRollup": []}
+    monkeypatch.setattr(code, "_gh", lambda *a: api if a[1] == "view" else [])
+    [b] = code.of([9, 10])
+    assert (b["branch"], b["commit"], b["pulls"][0]["number"], b["live"]["has"]) == ("fix/api", "fffffff", 4, None)  # and the older branch without a pull request is left out
+    code._seen.clear()
+    st.run("INSERT INTO work VALUES(11,'falcon','Jira OPS-7: why','done','Not caused in this code.',5,5,6)")
+    assert [b["branch"] for b in code.of([9, 10, 11])] == ["fix/api"] and code.of([9, 11]) == []  # a newest card without code keeps only what has a pull request
 
 
 def test_rules_reach_agents_and_replies(desk):
@@ -1293,3 +1303,135 @@ def test_a_comment_the_person_wrote_in_jira_is_the_reply(desk, monkeypatch):
     assert there("2099-12-03T10:00:00.000+0800", "ben")["status"] == "waiting"  # not theirs
     assert there("2099-12-03T10:00:00.000+0800") == {"status": "posted", "text": "can you retry", "url": "https://a.atlassian.net/browse/OPS-7?focusedCommentId=8"}
     assert [e["kind"] for e in issue.one("OPS-7")["events"] if e["text"] == "can you retry"] == ["posted"]  # once, not twice
+
+
+def _branch(**pr):
+    pull = {"number": 5, "url": "https://github.com/a/b/pull/5", "state": "OPEN", "isDraft": True, "baseRefName": "main", "headRefName": "fix/x", "head": "abc12345", "conflict": False,
+            "checks": "running", "failed": [], "created": "2026-12-10T10:00:00Z", "merged": "", **pr}
+    return {"repo": "a/b", "branch": "fix/x", "url": "u", "commit": "abc1234", "commit_url": "https://github.com/a/b/commit/abc1234", "pulls": [pull], "open_url": "o", "live": None, "also": []}
+
+
+def test_a_pull_request_is_put_in_few_words():
+    from bobot import code
+    raw = {"number": 5, "url": "u", "state": "OPEN", "isDraft": False, "baseRefName": "main", "headRefName": "fix/x", "headRefOid": "abc123456789", "mergeable": "CONFLICTING", "statusCheckRollup": []}
+    runs = [{"name": "Pytest", "status": "COMPLETED", "conclusion": "FAILURE"}, {"name": "Lint", "status": "IN_PROGRESS"}]
+    assert code._pull(raw) | {"x": 1} == {"number": 5, "url": "u", "state": "OPEN", "isDraft": False, "baseRefName": "main", "headRefName": "fix/x", "head": "abc12345", "conflict": True,
+                                         "checks": "none", "failed": [], "created": "", "merged": "", "x": 1}
+    assert code._pull({**raw, "mergeable": "MERGEABLE", "statusCheckRollup": runs}) | {} == code._pull(raw) | {"conflict": False, "checks": "failed", "failed": ["Pytest"]}
+    assert code._pull({**raw, "statusCheckRollup": runs[1:]})["checks"] == "running"
+    assert code._pull({**raw, "statusCheckRollup": [{"context": "ci", "state": "SUCCESS"}, {"name": "Lint", "status": "COMPLETED", "conclusion": "SKIPPED"}]})["checks"] == "passed"
+
+
+def test_changes_in_the_code_are_noticed(desk, monkeypatch):
+    from bobot import agents, answers, code, facts, store
+    agents.track()
+    now = [_branch()]
+    monkeypatch.setattr(code, "of", lambda tasks: json.loads(json.dumps(now)))
+    st = store.state()
+    answers.save("OPS-7", "fixed on a branch", "")
+    st.run("UPDATE answers SET status='posted'")
+    facts.refresh({"OPS-7": [1]})
+    assert st.value("SELECT COUNT(*) FROM feed") == 0 and not answers.due()  # the first look is where things stand, not news
+    now[0]["pulls"] = None  # GitHub did not answer
+    facts.refresh({"OPS-7": [1]})
+    assert facts.get("OPS-7")[0]["pulls"][0]["number"] == 5 and not facts.state["github"] and st.value("SELECT COUNT(*) FROM feed") == 0
+    now[:] = [_branch(checks="failed", failed=["Pytest"], conflict=True)]
+    facts.refresh({"OPS-7": [1]})
+    assert [r["kind"] for r in st.all("SELECT kind FROM feed ORDER BY id")] == ["failed", "conflict"] and facts.state["github"] and not answers.due()
+    now[:] = [_branch(state="MERGED", isDraft=False, checks="passed")]
+    facts.refresh({"OPS-7": [1]})
+    assert st.value("SELECT text FROM feed ORDER BY id DESC") == "Pull request #5 was merged"
+    assert answers.due() and "Pull request, merged: https://github.com/a/b/pull/5" in answers._proof({"key": "OPS-7", "answer": None})  # the posted reply said less than is true now
+    now[:] = [{**_branch(state="MERGED"), "live": {"commit": "abc1234", "url": "l", "has": False, "by": None}}]
+    facts.refresh({"OPS-7": [1]})
+    now[0]["live"]["has"] = True
+    facts.refresh({"OPS-7": [1]})
+    assert st.value("SELECT kind FROM feed ORDER BY id DESC") == "live" and facts.sig(facts.get("OPS-7")) == "a/b#5:MERGED a/b:live"
+
+
+def test_bobot_tells_an_agent_when_its_pull_request_broke(desk, monkeypatch):
+    from bobot import agents, pilot, settings, store
+    settings.save({"autopilot": True})
+    agents.track()
+    said = []
+    monkeypatch.setattr(agents, "say", lambda task, text, by="you": said.append((task, by, text)))
+    st = store.state()
+    st.run("INSERT INTO facts VALUES('OPS-7',?,?)", json.dumps([_branch(conflict=True)]), time.time())
+    pilot.react()
+    pilot.react()
+    assert len(said) == 1 and said[0][:2] == (1, "bobot") and "conflicts with main" in said[0][2] and "Do not merge" in said[0][2]  # once for this commit
+    st.run("UPDATE facts SET data=?", json.dumps([_branch(checks="failed", failed=["Pytest"], head="def45678")]))
+    pilot.react()
+    assert len(said) == 2 and "Pytest" in said[1][2]
+    for n in range(5):  # it does not go on for ever: after a few times it is the person's turn
+        st.run("UPDATE facts SET data=?", json.dumps([_branch(conflict=True, head=f"0000000{n}")]))
+        pilot.react()
+    assert len(said) == pilot.MOST
+    settings.save({"jira_auto": False})
+    assert not pilot.on()
+
+
+def test_an_idle_agent_with_open_work_is_reminded(desk, monkeypatch):
+    from bobot import agents, pilot, settings, store
+    settings.save({"autopilot": True})
+    desk.state["tasks"][0]["status"] = "doing"
+    agents.track()
+    said = []
+    monkeypatch.setattr(agents, "say", lambda task, text, by="you": said.append(text))
+    pilot.react()
+    assert not said  # it started a moment ago
+    store.state().run("UPDATE news SET ts=ts-3600")
+    pilot.react()
+    pilot.react()
+    assert len(said) == 1 and "still open" in said[0]
+    desk.state["sessions"][0]["status"] = "busy"
+    store.state().run("UPDATE feed SET ts=ts-7200")
+    pilot.react()
+    assert len(said) == 1  # it works: left alone
+
+
+def test_a_finished_result_is_checked_before_a_reply_is_written(desk, monkeypatch):
+    from bobot import agents, answers, engine, facts, pilot, settings, store
+    settings.save({"autopilot": True})
+    st = store.state()
+    st.set_note("pilot_since", time.time() - 60)
+    desk.state["tasks"][0]["done_at"] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+    agents.track()
+    st.run("UPDATE work SET note='Fixed on branch fix/x. Not pushed.'")
+    monkeypatch.setattr(facts, "refresh", lambda todo, whole=True: 0)
+    verdicts, asked, told = [{"complete": False, "missing": "Push the branch and open a pull request.", "person": ""}], [], []
+    monkeypatch.setattr(engine, "ask", lambda prompt, *a, **k: asked.append(prompt) or verdicts[-1])
+    monkeypatch.setattr(agents, "say", lambda task, text, by="you": told.append((by, text)))
+    assert pilot.due() and not answers.due()  # no reply from a result nobody has read
+    assert pilot.check() == {"checked": 1, "complete": 0, "sent_back": 1}
+    assert told[0][0] == "bobot" and "Push the branch" in told[0][1] and "Fixed on branch fix/x" in asked[0] and "no branch of this work is on the server" in asked[0]
+    assert not pilot.due() and not answers.due()  # sent back: still nothing to tell anyone
+    st.run("UPDATE work SET note='Pushed, pull request https://github.com/a/b/pull/5'")  # the agent went on and finished again
+    verdicts.append({"complete": True, "missing": "", "person": "Review and merge the pull request."})
+    assert pilot.due() and pilot.check() == {"checked": 1, "complete": 1, "sent_back": 0} and answers.due()
+    assert st.one("SELECT rounds,complete,person FROM verdicts") == {"rounds": 1, "complete": 1, "person": "Review and merge the pull request."}
+    st.run("UPDATE work SET ended=ended-3600, note='changed again'")
+    assert answers.due()  # a check that never comes does not hold a reply back for ever
+
+
+def test_what_waits_for_the_person_is_one_list(desk, monkeypatch):
+    from bobot import agents, answers, facts, needs, store
+    monkeypatch.setattr(needs, "PLIST", type("P", (), {"exists": lambda self: True})())
+    monkeypatch.setattr(needs.jira, "connected", lambda: True)
+    monkeypatch.setattr(needs, "_kept", (0, [], []))
+    monkeypatch.setitem(facts.state, "at", 0.0)
+    desk.state["tasks"].append({"id": 2, "title": "Jira OPS-3: map", "note": "I need the test phones", "status": "blocked", "owner": "hawk", "by": "bobot", "created_at": "2026-12-11T10:00:00+08:00"})
+    agents.track()
+    st = store.state()
+    st.run("INSERT INTO tickets(key,why,created) VALUES('OPS-1','Choose the wording',?)", time.time())
+    st.run("INSERT INTO facts VALUES('OPS-7',?,?)", json.dumps([_branch(isDraft=False, checks="passed")]), time.time())
+    answers.save("OPS-2", "fixed", "")
+    got = needs.listed()
+    assert [(n["kind"], n["tone"]) for n in got] == [("blocked", "bad"), ("decide", "warn"), ("pull", "info"), ("replies", "info")]
+    assert got[0]["href"] == "#/agents/2" and got[1]["text"] == "Choose the wording" and got[2]["link"].endswith("/pull/5") and "ready for you" in got[2]["title"]
+    health = {h["name"]: h["state"] for h in needs.health()}
+    assert health == {"Autopilot": "warn", "Jira": "good", "Agents": "good", "Solving issues": "good", "Teams": "good", "Production": "off"}
+    assert {e["kind"] for e in needs.today()} >= {"decide", "stuck"}
+    monkeypatch.setattr(needs.jira, "connected", lambda: False)
+    monkeypatch.setattr(needs, "_kept", (0, [], []))
+    assert needs.listed()[0] | {} == {"kind": "health", "tone": "bad", "title": "Jira is not connected, so new issues and comments do not come in", "text": "", "action": "Connect Jira", "href": "#/jira/connect", "link": ""}

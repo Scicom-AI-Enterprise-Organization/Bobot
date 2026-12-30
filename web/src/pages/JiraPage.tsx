@@ -3,13 +3,12 @@ import { Play, SquareKanban } from "lucide-react";
 import { useState } from "react";
 import { act, ago, api, runDetail, useApi, usePart, useTab } from "../api";
 import type { PageProps } from "../App";
-import { HandoverSheet, State } from "./AgentsPage";
+import { HandoverSheet } from "./AgentsPage";
 import { IssuePage } from "./IssuePage";
 import { plainText } from "./RichText";
 import { JiraConnect, JiraReplies } from "./JiraReplies";
+import { type Issue, StepCells, StepHeads } from "./Steps";
 
-type Issue = { id: number; key: string; title: string; status: string; type: string; priority: string; created?: string; agent?: { task: number | null; session: string; status: string; note: string; why: string } | null; assignee: string; project: string; url: string; updated: number;
-  mine?: boolean; closed?: boolean; waiting?: { who: string; text: string; id: string } | null; answer?: { status: string; stands: string; url: string } | null };
 type Stage = "new" | "working" | "you" | "reply" | "done";
 /** Where one issue stands with Bobot. Exactly one of these. */
 const stage = (i: Issue): Stage => {
@@ -86,7 +85,7 @@ function Issues({ overview, refresh, connecting }: PageProps & { connecting: boo
               {auto ? <Button variant="outline" disabled={turning} onClick={() => void turn(false)}>Stop</Button> : <Button disabled={!from || turning} onClick={() => setAsking(true)}><Play />{turning ? "Starting…" : "Start"}</Button>}
             </div>
             <ol className="flex list-decimal flex-col gap-x-8 gap-y-1 pl-5 text-sm text-muted-foreground lg:flex-row lg:flex-wrap">
-              <li>Bobot reads your new issues</li><li>An agent fixes each one on its own branch and tests it</li><li>What needs a decision comes to you</li><li>Bobot writes the Jira reply, and you press Post</li>
+              <li>Bobot reads your new issues</li><li>An agent fixes each one on its own branch and tests it</li><li>Bobot reads the result against your rules, and sends it back when something is missing</li><li>What needs a decision comes to you</li><li>Bobot writes the Jira reply with the proof, and you press Post</li>
             </ol>
             {link && !link.connected && <p className="text-sm"><Badge variant="warn" dot>New issues do not come in</Badge> <a className="text-primary-text hover:underline" href="#/jira/connect">Connect Jira with your token</a> so Bobot can read them.</p>}
           </section>
@@ -100,31 +99,22 @@ function Issues({ overview, refresh, connecting }: PageProps & { connecting: boo
           {view === "replies" && <JiraReplies overview={overview} refresh={refresh} />}
           {view !== "replies" && data && !rows.length && <p className="text-sm text-muted-foreground">{view === "waiting" ? "No comment that mentions you is waiting for an answer." : "No issues here."}</p>}
           {view !== "replies" && <Table>
-            <TableHeader><TableRow><TableHead>Issue</TableHead><TableHead>Summary</TableHead><TableHead>Status</TableHead><TableHead>What Bobot did</TableHead>{view !== "mine" && <TableHead>Assignee</TableHead>}<TableHead>Updated</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Issue</TableHead><TableHead>Summary</TableHead><TableHead>Status</TableHead><StepHeads />{view !== "mine" && <TableHead>Assignee</TableHead>}</TableRow></TableHeader>
             <TableBody>{rows.map((i) => (
               <TableRow key={i.id}>
                 <TableCell className="font-mono"><a className="text-primary-text hover:underline" href={`#/jira/${i.key}`}>{i.key}</a></TableCell>
-                <TableCell className="max-w-96">
+                <TableCell className="w-full max-w-0 min-w-48">
                   <a className="block truncate hover:underline" title={i.title} href={`#/jira/${i.key}`}>{i.title.slice(i.key.length + 1)}</a>
                   {i.waiting && (
                     <a className="block truncate text-xs text-primary-text hover:underline" title={i.waiting.text} href={`#/jira/${i.key}`}>
                       {i.waiting.who} mentioned you: {plainText(i.waiting.text)}
                     </a>
                   )}
+                  {!i.waiting && (i.answer?.stands || i.agent?.why) && <span className="block truncate text-xs text-text-2" title={i.answer?.stands || i.agent?.why}>{i.answer?.stands || i.agent?.why}</span>}
                 </TableCell>
                 <TableCell><Badge variant={tone(i.status)} dot>{i.status}</Badge></TableCell>
-                <TableCell className="max-w-120 whitespace-normal">
-                  {i.agent && <><State s={i.agent.status} />{i.agent.task
-                    ? <a className="mt-1 block truncate text-xs text-primary-text hover:underline" href={`#/agents/${i.agent.task}`}>{i.agent.session}: {i.agent.status === "done" ? "see the result" : "see the news"}</a>
-                    : <div className="mt-1 text-xs whitespace-normal text-text-2">{i.agent.why}</div>}</>}
-                  {i.answer?.stands && <p className="mt-1 line-clamp-3 text-xs text-text-2" title={i.answer.stands}>{i.answer.stands}</p>}
-                  {stage(i) === "reply" && <a className="mt-1 block text-xs text-primary-text hover:underline" href={`#/jira/${i.key}`}>Read the reply and post it</a>}
-                  {i.answer?.status === "posted" && <a className="mt-1 block text-xs text-primary-text hover:underline" href={i.answer.url || i.url} target="_blank" rel="noreferrer">Reply posted, see it in Jira</a>}
-                  {stage(i) === "new" && !i.answer?.stands && <span className="text-xs text-muted-foreground">Nothing yet</span>}
-                </TableCell>
+                <StepCells i={i} />
                 {view !== "mine" && <TableCell>{i.assignee || "Nobody"}</TableCell>}
-                <TableCell>{ago(i.updated)}</TableCell>
-                <TableCell className="text-right"><Button variant="ghost" size="xs" onClick={() => setGive([i])}>Hand over</Button></TableCell>
               </TableRow>
             ))}</TableBody>
           </Table>}

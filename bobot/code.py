@@ -8,20 +8,22 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import agents, store
+from . import agents, privacy, store
 
 GIT = ["/usr/bin/git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
 NAME = re.compile(r"(?<![\w/.:~-])(?:origin/)?([A-Za-z][\w.-]*/[\w./-]*\w)")
 PULL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 FOLDER = re.compile(r"(?:~|/Users/[\w.-]+|/home/[\w.-]+)/[\w./-]*[\w-]")
-FRESH = 180
+FRESH = 100
+PR = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,createdAt,mergedAt"
+BAD = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR", "STARTUP_FAILURE"}
 _seen: dict[tuple, tuple[float, object]] = {}
 
 
-def _once(key: tuple, look):
-    """The same question again within a few minutes gets the same answer. A failed look is tried again sooner."""
+def _once(key: tuple, look, good=lambda v: v is not None):
+    """The same question again within a minute or two gets the same answer. A failed look is tried again sooner."""
     at, was = _seen.get(key, (0, None))
-    if time.time() - at < (FRESH if was is not None else 30):
+    if time.time() - at < (FRESH if good(was) else 30):
         return was
     now = look()
     _seen[key] = (time.time(), now)
@@ -66,7 +68,7 @@ def _sessions() -> list[dict]:
 
 def _find(work: dict):
     """Keep the branches a card names. The agent's folder is only known while the agent runs, so they are remembered."""
-    text = "\n".join([work["note"] or "", *(n["text"] or "" for n in work["news"] if n["who"] != "you")])
+    text = "\n".join([work["note"] or "", *(n["text"] or "" for n in work["news"] if n["who"] not in ("you", "bobot"))])
     names = set(NAME.findall(text))
     for folder in _folders(text, work["session"]) if names else []:
         repo = _repo(folder)
@@ -84,11 +86,21 @@ def _gh(*args: str):
     return None
 
 
-PR = "number,url,state,isDraft,headRefName,baseRefName"
+def _pull(p: dict) -> dict:
+    """A pull request in the few words the pages need: its state, whether it conflicts, and how its checks went."""
+    roll = p.get("statusCheckRollup") or []
+    bad = [c.get("name") or c.get("context") or "A check" for c in roll if (c.get("conclusion") or c.get("state")) in BAD]
+    running = any(c.get("status", "COMPLETED") != "COMPLETED" or c.get("state") in ("PENDING", "EXPECTED") for c in roll)
+    return {"number": p["number"], "url": p["url"], "state": p["state"], "isDraft": bool(p.get("isDraft")), "baseRefName": p.get("baseRefName") or "", "headRefName": p.get("headRefName") or "",
+            "head": (p.get("headRefOid") or "")[:8], "conflict": p.get("mergeable") == "CONFLICTING", "checks": "failed" if bad else "running" if running else "passed" if roll else "none",
+            "failed": bad[:5], "created": p.get("createdAt") or "", "merged": p.get("mergedAt") or ""}
 
 
 def _pulls(repo: str, name: str) -> list[dict] | None:
-    return _once(("pulls", repo, name), lambda: _gh("pr", "list", f"--repo={repo}", f"--head={name}", "--state=all", "--limit=3", f"--json={PR}"))
+    def look():
+        out = _gh("pr", "list", f"--repo={repo}", f"--head={name}", "--state=all", "--limit=3", f"--json={PR}")
+        return None if out is None else [_pull(p) for p in out]
+    return _once(("pulls", repo, name), look)
 
 
 def live(repo: str) -> dict | None:
@@ -99,17 +111,24 @@ def live(repo: str) -> dict | None:
         return None
 
     def look():
-        m = re.search(check["find"], _run(check["command"], 25) or "")
-        if not m or not re.fullmatch(r"[0-9a-f]{7,40}", m[1]):
-            return None
-        out, d = {"commit": m[1], "url": f"https://github.com/{repo}/commit/{m[1]}", "checked": time.time(), "by": None}, check.get("deploy")
+        out = {"commit": "", "url": "", "checked": time.time(), "by": None, "why": ""}
+        try:
+            r = subprocess.run(check["command"], capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return {**out, "why": "It did not answer in time" if isinstance(e, subprocess.TimeoutExpired) else str(e)[:200]}
+        m = re.search(check["find"], r.stdout or "")
+        if r.returncode or not m or not re.fullmatch(r"[0-9a-f]{7,40}", m[1]):
+            said = (r.stderr or "").strip().splitlines()
+            return {**out, "why": privacy.redact(said[-1])[:200] if said else "The answer had no version in it"}
+        out |= {"commit": m[1], "url": f"https://github.com/{repo}/commit/{m[1]}"}
+        d = check.get("deploy")
         log = d and _git(d["folder"], "log", "-1", "--format=%h %H %ct", f"-S{m[1]}", "origin/HEAD", "--", d["file"])
         if log:
             short, full, at = log.split()
             home = _repo(d["folder"])
             out["by"] = {"repo": home, "commit": short, "url": f"https://github.com/{home}/commit/{full}", "at": int(at)}
         return out
-    return {"command": " ".join(check["command"]), **(_once(("live", repo), look) or {"commit": "", "url": "", "checked": time.time(), "by": None})}
+    return {"command": " ".join(check["command"]), **_once(("live", repo), look, lambda v: bool(v and v["commit"]))}
 
 
 def _one(b: dict) -> dict | None:
@@ -127,18 +146,31 @@ def _one(b: dict) -> dict | None:
             "also": [{"name": h, "url": f"{web}/tree/{h}"} for h in held if h not in (name, "HEAD")][:4]}
 
 
+def _alone(repo: str, pr: dict) -> dict:
+    """A pull request whose branch is not in any folder here, such as one published through GitHub itself."""
+    web, now = f"https://github.com/{repo}", live(repo)
+    return {"repo": repo, "branch": pr["headRefName"], "url": f"{web}/tree/{pr['headRefName']}", "commit": pr["head"][:7], "commit_url": f"{web}/commit/{pr['head']}", "pulls": [pr],
+            "open_url": pr["url"], "live": now and {**now, "has": None}, "also": []}
+
+
 def of(tasks: list[int]) -> list[dict]:
-    st = store.state()
-    for w in (w for t in tasks if (w := agents.one(t))):
+    """Slow: it asks git, GitHub and production. The pages read what `facts` keeps of it."""
+    st, named, cards = store.state(), {}, [w for t in sorted(tasks) if (w := agents.one(t))]
+    for w in cards:
         _once(("find", w["task"], hash(w["note"])), lambda w=w: _find(w) or True)
         for repo, n in set(PULL.findall(w["note"] or "")):  # a pull request in the card says which branch it is for
             pr = _once(("pull", repo, n), lambda repo=repo, n=n: _gh("pr", "view", n, f"--repo={repo}", f"--json={PR}"))
             if pr:
-                _seen[("pulls", repo, pr["headRefName"])] = (time.time(), [pr])
+                named[(repo, pr["headRefName"])] = (w["task"], _pull(pr))
+                _seen[("pulls", repo, pr["headRefName"])] = (time.time(), [named[(repo, pr["headRefName"])][1]])
     marks = ",".join("?" * len(tasks))
-    rows = st.all(f"SELECT DISTINCT repo,name,folder FROM branches WHERE task IN ({marks}) ORDER BY task DESC", *tasks) if tasks else []
-    rows = list({(r["repo"], r["name"]): r for r in rows}.values())
+    rows = st.all(f"SELECT task,repo,name,folder FROM branches WHERE task IN ({marks}) ORDER BY task", *tasks) if tasks else []
+    by = {(r["repo"], r["name"]): r for r in rows}  # the newest card that names a branch
     with ThreadPoolExecutor(4) as pool:
-        found = [b for b in pool.map(_one, rows) if b]
+        found = [b for b in pool.map(_one, by.values()) if b]
+    found += [_alone(repo, pr) for (repo, name), (_, pr) in named.items() if not any(b["repo"] == repo and b["branch"] == name for b in found)]
+    newest = cards[-1] if cards else None
+    if newest and newest["status"] == "done" and not any(r["task"] == newest["task"] for r in rows) and not any(t == newest["task"] for t, _ in named.values()):
+        found = [b for b in found if b["pulls"]]  # the newest card ended without code: a branch nobody asked to merge is an older try
     done = {b["repo"] for b in found if b["pulls"]}
     return [b for b in found if b["pulls"] or b["repo"] not in done]  # next to a branch with a pull request, one without is an older try

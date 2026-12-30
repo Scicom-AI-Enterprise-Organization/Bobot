@@ -9,11 +9,12 @@ import { HandoverSheet, State } from "./AgentsPage";
 import { type Answer, AnswerCard, Correct, WAITS } from "./JiraReplies";
 import { plainText, RichText } from "./RichText";
 import { SayBox } from "./SayBox";
+import type { Branch, Verdict } from "./Steps";
 import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
 
 type Event = { ts: number; kind: string; who: string; text: string; task: number | null; link?: string };
 type Full = { key: string; title: string; status: string; type: string; priority: string; assignee: string; project: string; url: string; mine: boolean; closed: boolean; updated: number; raised: number | null; about: string;
-  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string; there: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean; read: { at: number | null; why: string | null } };
+  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string; there: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean; check: (Verdict & { ts: number }) | null; read: { at: number | null; why: string | null } };
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DAY = 86400;
 
@@ -102,6 +103,10 @@ function Steps({ i }: { i: Full }) {
           ))}
         </ol>
         {i.answer?.stands && <p className="border-l-2 border-primary pl-4 text-sm">{i.answer.stands}</p>}
+        {i.check && i.agent && <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+          <Badge variant={i.check.complete ? "good" : "warn"} dot>{i.check.complete ? "Checked by Bobot" : "Not complete"}</Badge>
+          <span className="min-w-0 flex-1">{i.check.complete ? `Bobot read the result of ${i.agent.session} against your rules ${ago(i.check.ts)}: it is complete.` : `${i.check.missing} ${i.check.rounds ? `Bobot sent it back to ${i.agent.session}${i.check.rounds > 1 ? " twice" : ""}.` : ""}`}
+            {i.check.person && <span className="block font-medium">For you: {i.check.person}</span>}</span></p>}
       </CardContent>
     </Card>
   );
@@ -127,17 +132,17 @@ function Chart({ i }: { i: Full }) {
   );
 }
 
-const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent is stuck", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira" };
-const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-bad-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill" };
+const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent is stuck", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira",
+  pull: "Pull request opened", merged: "Pull request merged", ready: "Pull request is ready for review", passed: "Checks passed", failed: "Checks failed", conflict: "Pull request conflicts", live: "Went live in production",
+  "sent-back": "Bobot sent it back to the agent", nudged: "Bobot reminded the agent", checked: "Bobot checked the result" };
+const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-bad-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill",
+  pull: "bg-primary", ready: "bg-primary", merged: "bg-good-fill", passed: "bg-good-fill", live: "bg-good-fill", checked: "bg-good-fill", failed: "bg-bad-fill", conflict: "bg-bad-fill", "sent-back": "bg-warn-fill", nudged: "bg-warn-fill" };
 
-type Live = { commit: string; url: string; checked: number; command: string; has: boolean | null; by: { repo: string; commit: string; url: string; at: number } | null };
-type Branch = { repo: string; branch: string; url: string; commit: string; commit_url: string; open_url: string; live: Live | null; also: { name: string; url: string }[];
-  pulls: { number: number; url: string; state: string; isDraft: boolean; baseRefName: string }[] | null };
 const To = ({ href, children }: { href: string; children: React.ReactNode }) => <a className="inline-flex max-w-full items-center gap-1 break-all text-primary-text hover:underline" href={href} target="_blank" rel="noreferrer">{children}<ExternalLink className="size-3 shrink-0" /></a>;
 
 /** The proof: the branch, its pull request, and what production runs, looked up now. */
 function Code({ id }: { id: string }) {
-  const { data } = useApi<Branch[]>(`/jira/issue/${id}/code`, 60000);
+  const { data } = useApi<Branch[]>(`/jira/issue/${id}/code`, 15000);
   if (!data?.length) return null;
   return (
     <Card>
@@ -151,12 +156,19 @@ function Code({ id }: { id: string }) {
             <dd className="flex flex-col gap-1">
               {b.pulls === null ? <span>GitHub did not answer, so Bobot does not know.</span> : b.pulls.length === 0
                 ? <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><Badge>None</Badge><To href={b.open_url}>Open one on GitHub</To></span>
-                : b.pulls.map((p) => <span key={p.number} className="flex flex-wrap items-center gap-x-3 gap-y-1"><To href={p.url}>#{p.number}</To><Badge variant={p.state === "MERGED" ? "good" : p.state === "CLOSED" ? "default" : "info"} dot>{p.state === "MERGED" ? "Merged" : p.state === "CLOSED" ? "Closed" : p.isDraft ? "Draft" : "Open"}</Badge><span className="text-muted-foreground">into {p.baseRefName}</span></span>)}
+                : b.pulls.map((p) => <span key={p.number} className="flex flex-wrap items-center gap-x-3 gap-y-1"><To href={p.url}>#{p.number}</To><Badge variant={p.state === "MERGED" ? "good" : p.state === "CLOSED" ? "default" : "info"} dot>{p.state === "MERGED" ? "Merged" : p.state === "CLOSED" ? "Closed" : p.isDraft ? "Draft" : "Open"}</Badge><span className="text-muted-foreground">into {p.baseRefName}</span>
+                  {p.state === "OPEN" && p.conflict && <Badge variant="bad" dot>Conflicts with {p.baseRefName}</Badge>}</span>)}
               {b.also.length > 0 && <span className="flex flex-wrap gap-x-3 text-muted-foreground">Also in {b.also.map((o) => <To key={o.name} href={o.url}>{o.name}</To>)}</span>}
             </dd>
+            {b.pulls?.some((p) => p.state === "OPEN") && <><dt className="text-muted-foreground">Checks</dt>
+            <dd className="flex flex-col gap-1">{b.pulls.filter((p) => p.state === "OPEN").map((p) => (
+              <span key={p.number} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {p.checks === "none" ? <><Badge>{p.conflict ? "Not started" : "None"}</Badge><span className="text-muted-foreground">{p.conflict ? "They do not start while it conflicts." : "No checks ran on it."}</span></>
+                  : <><Badge variant={p.checks === "passed" ? "good" : p.checks === "failed" ? "bad" : "info"} dot>{p.checks === "passed" ? "Passed" : p.checks === "failed" ? "Failed" : "Running"}</Badge>{p.failed.length > 0 && <span>{p.failed.join(", ")}</span>}<To href={`${p.url}/checks`}>See them</To></>}
+              </span>))}</dd></>}
             <dt className="text-muted-foreground">Production</dt>
             <dd className="flex flex-col gap-1">
-              {!b.live ? <span className="text-muted-foreground">Bobot has no way to check this one.</span> : !b.live.commit ? <span>Production did not answer, so Bobot does not know.</span> : <>
+              {!b.live ? <span className="text-muted-foreground">Bobot has no way to check this one.</span> : !b.live.commit ? <span>Production did not answer{b.live.why ? `: ${b.live.why}` : ""}. Bobot does not know.</span> : <>
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><Badge variant={b.live.has ? "good" : b.live.has === false ? "warn" : "default"} dot>{b.live.has ? "Live" : b.live.has === false ? "Not live" : "Not known"}</Badge><span>runs</span><To href={b.live.url}>{b.live.commit.slice(0, 7)}</To>{b.live.has === false && <span>without this fix</span>}</span>
                 {b.live.by && <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">Put live {when(b.live.by.at)} by <To href={b.live.by.url}>{b.live.by.repo.split("/")[1]} {b.live.by.commit}</To></span>}
               </>}

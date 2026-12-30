@@ -134,8 +134,8 @@ def one(task: int) -> dict | None:
     return {**work_, "asked": given.get("note") or "", "chat": given.get("chat") or "", "news": sorted(news, key=lambda n: n["ts"])}
 
 
-def say(task: int, text: str):
-    """What the person writes to the agent about its work. An agent that was stuck or finished goes on with it."""
+def say(task: int, text: str, by: str = "you"):
+    """What the person writes to the agent about its work, or Bobot by itself (`by` is "bobot"). An agent that was stuck or finished goes on with it."""
     text, w = text.strip(), one(task)
     if not w:
         raise AgentsError("Bobot does not know this work")
@@ -143,10 +143,11 @@ def say(task: int, text: str):
         raise AgentsError("Write something first")
     if w["session"] not in {s["name"] for s in sessions()}:
         raise AgentsError(f"{w['session'] or 'The agent'} is not running now")
-    _op("send", to=w["session"], message=f"About your card #{task} on the board, written by the user in Bobot:\n\n{text[:6000]}\n\n"
+    head = "written by the user in Bobot" if by == "you" else "from Bobot, which checked it by itself. The user did not type this"
+    _op("send", to=w["session"], message=f"About your card #{task} on the board, {head}:\n\n{text[:6000]}\n\n"
         + (f"{rules.text('work')}\n\n" if rules.text("work") else "") +
         "Move the card to doing when you go on with it. Answer in the card's note, where the user reads it: done with the result, or blocked with what you need. " + ASK)
-    _news(task, "you", "", text)
+    _news(task, by, "", text)
     if w["status"] in ("blocked", "done"):
         try:
             _op("task_update", id=str(task), status="todo")
