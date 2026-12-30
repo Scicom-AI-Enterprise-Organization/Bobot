@@ -996,6 +996,71 @@ def test_a_jira_comment_is_only_text(home, monkeypatch):
         jira.comment("../myself", "x")
 
 
+def test_a_posted_reply_can_be_corrected(desk, monkeypatch):
+    from bobot import answers, store
+    from bobot.ingest import jira
+    there, sent = {"body": jira._body("fixed on a branch")}, []
+
+    def get(path, body=None, method=None, **q):
+        if body:
+            sent.append((method, path, body))
+        return there
+    monkeypatch.setattr(jira, "_get", get)
+    monkeypatch.setattr(jira, "connected", lambda: True)
+    st = store.state()
+    answers.save("OPS-7", "fixed on a branch", "")
+    with pytest.raises(ValueError):
+        answers.reopen("OPS-7")  # not posted yet
+    st.run("UPDATE answers SET status='posted', url='https://x.atlassian.net/browse/OPS-7?focusedCommentId=5'")
+    answers.reopen("OPS-7")
+    answers.aside("OPS-7", "skipped")
+    assert st.one("SELECT status,text,fixes FROM answers") == {"status": "posted", "text": "fixed on a branch", "fixes": ""}
+    answers.reopen("OPS-7")
+    new = "waits for https://github.com/a/b/pull/7."
+    assert answers.post("OPS-7", new, st.value("SELECT updated FROM answers"))["url"].endswith("=5")
+    assert [(m, p) for m, p, _ in sent] == [("PUT", "/rest/api/3/issue/OPS-7/comment/5")]
+    words = sent[0][2]["body"]["content"][0]["content"]
+    assert [w["text"] for w in words] == ["waits for ", "https://github.com/a/b/pull/7", "."] and words[1]["marks"][0]["attrs"]["href"] == "https://github.com/a/b/pull/7"
+    answers.reopen("OPS-7")
+    with pytest.raises(jira.JiraError, match="changed in Jira"):
+        answers.post("OPS-7", "x", st.value("SELECT updated FROM answers"))  # someone edited it there
+    assert len(sent) == 1
+
+
+def test_the_code_of_an_issue_is_looked_up(home, monkeypatch, tmp_path):
+    import subprocess
+    from bobot import code, store
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(code, "_sessions", lambda: [])
+    code._seen.clear()
+    repo = tmp_path / "app"
+
+    def git(*a):
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=a", "-c", "user.email=a@b.c", *a], check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    git("remote", "add", "origin", "https://user:secret@github.com/team/app.git")
+    git("commit", "-q", "--allow-empty", "-m", "one")
+    first = git("rev-parse", "--short=7", "HEAD")
+    git("commit", "-q", "--allow-empty", "-m", "two")
+    git("update-ref", "refs/remotes/origin/fix/login", "HEAD")
+    second = git("rev-parse", "--short=7", "HEAD")
+    st = store.state()
+    st.run("INSERT INTO work VALUES(9,'falcon','Jira OPS-7: fix','done',?,1,1,2)", "Branch fix/login and fix/gone in ~/app, see OPS-1/2")
+    monkeypatch.setattr(code, "_gh", lambda *a: [])
+    st.set_note("live_checks", {"team/app": {"command": ["echo", f"image:{first}-x"], "find": "image:([0-9a-f]+)"}})
+    [b] = code.of([9])
+    assert b["branch"] == "fix/login" and b["commit"] == second and "secret" not in str(b) and b["pulls"] == []
+    assert b["live"]["commit"] == first and b["live"]["has"] is False
+    code._seen.clear()
+    st.set_note("live_checks", {"team/app": {"command": ["echo", f"image:{second}-x"], "find": "image:([0-9a-f]+)"}})
+    monkeypatch.setattr(code, "_gh", lambda *a: None)
+    [b] = code.of([9])
+    assert b["live"]["has"] is True and b["pulls"] is None  # GitHub did not answer: not the same as no pull request
+    code._seen.clear()
+    st.set_note("live_checks", {"team/app": {"command": ["false"], "find": "image:([0-9a-f]+)"}})
+    assert code.of([9])[0]["live"]["has"] is None
+
+
 def test_rules_reach_agents_and_replies(desk):
     from bobot import agents, learn, rules, tickets
     a = rules.save("Open a  pull request for team repos", "work")

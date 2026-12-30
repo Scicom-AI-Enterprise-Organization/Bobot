@@ -2,7 +2,7 @@
 import json
 import time
 
-from . import engine, learn, settings, store, tickets
+from . import code, engine, learn, settings, store, tickets
 from .ingest import jira
 from .learn import TEXT, obj
 
@@ -12,7 +12,8 @@ WRITE = """You write Jira comments for one person, in their own style, for them 
 - needs_reply: false when nobody there waits for news from the person, or when only a decision of the person helps.
 - text: the comment, one to three short sentences. Answer what the last comment asked, if it asked something.
 Say only what the issue or the agent's result says. A fix on a branch is not live: say that it is not deployed yet. Never say that something was tested, released or closed when that is not written.
-Say what is not fixed. No branch names, commit ids, file names, agents or tools: the readers are testers and managers. Do not promise a date. Do not start with a name: this is plain text, so an @ reaches nobody."""
+Never say only that something is fixed: give the proof in the same comment. Under "where the code is" stands what was looked up just now. When the fix waits for a pull request, put its address. When it is live, say so, how it was checked with the numbers from the result, and put the address of the live commit. When there is neither, say how it was tested and what it waits for. Write addresses out in full, and only ones that are given to you.
+Say what is not fixed. No branch names, file names, agents or tools in the words: the readers are testers and managers. Do not promise a date. Do not start with a name: this is plain text, so an @ reaches nobody."""
 MOST = 12
 
 
@@ -60,7 +61,7 @@ def write(progress=lambda text: None, key: str = "", every: bool = False) -> dic
     kb = store.kb("jira")
     before = {i["key"]: (i["answer"] or {}).get("updated") for i in issues}
     text = "\n\n".join(f"Issue {i['key']}\n" + engine.data("issue", (kb.text(i["id"]) or i["title"])[-5000:]) +
-                       (f"\nWhat agents that worked on it say, oldest first (now: {i['work']['status']}):\n" + "\n".join(engine.data("result", n[:3500]) for n in (i["work"].get("results") or [i["work"]["note"] or i["work"]["why"]])[-4:]) if i["work"] else "\nNo agent worked on it.") for i in issues)
+                       (f"\nWhat agents that worked on it say, oldest first (now: {i['work']['status']}):\n" + "\n".join(engine.data("result", n[:3500]) for n in (i["work"].get("results") or [i["work"]["note"] or i["work"]["why"]])[-4:]) if i["work"] else "\nNo agent worked on it.") + _proof(i) for i in issues)
     out = engine.ask(f"How the person writes:\n{learn.style_text()}\n\n{_corrected()}{text}", ANSWERS, WRITE, ())
     got = {a["key"]: a for a in out["answers"]}
     n = 0
@@ -75,6 +76,26 @@ def write(progress=lambda text: None, key: str = "", every: bool = False) -> dic
             kept = st.change("UPDATE answers SET text=?,stands=?,status=?,comment=?,updated=?,url='',why='' WHERE key=? AND updated=? AND status NOT IN ('posting','unsure')", *new, before[i["key"]])
         n += bool(wanted and kept)
     return {"written": n}
+
+
+def _proof(i: dict) -> str:
+    """Where the fix is, looked up now, so a reply can show it."""
+    out = []
+    for b in code.of((i["work"] or {}).get("tasks") or []):
+        out += [f"Pull request, {'merged' if p['state'] == 'MERGED' else 'draft, not merged' if p['isDraft'] else p['state'].lower() + ', not merged'}: {p['url']}" for p in b["pulls"] or []]
+        n = b["live"]
+        if n and n["has"] is not None:
+            out.append(f"Live in production, asked of the running service: {b['commit_url']}" if n["has"] else "Not live: production runs an older version")
+        elif not b["pulls"]:
+            out.append(f"On a branch, no pull request. Not known whether it is live: {b['commit_url']}")
+    was = (i["answer"] or {}).get("was")
+    return ("\nWhere the code is:\n" + "\n".join(out) if out else "") + ("\nThis replaces your earlier comment, which gave no proof: " + engine.data("earlier", was) if was else "")
+
+
+def reopen(key: str):
+    """The person wants to correct a reply that is in Jira. It goes back to the ones that wait, and Post changes that comment."""
+    if not store.state().change("UPDATE answers SET status='waiting', fixes=url, was=text, why='', updated=? WHERE key=? AND status='posted' AND url LIKE '%focusedCommentId=%'", time.time(), key):
+        raise ValueError("Bobot did not post this reply, so it cannot change it. Change it in Jira")
 
 
 def _text(key: str) -> str:
@@ -99,7 +120,7 @@ def listed() -> list[dict]:
     out = []
     for i in _issues():
         a, w = i.pop("answer"), i.pop("work")
-        out.append({**i, "work": w and {k: w[k] for k in ("task", "session", "status")}, "text": "", "stands": "", "status": "none", "why": "", "updated": 0, **({k: a[k] for k in ("text", "stands", "status", "why", "updated")} if a else {}), "posted": a["url"] if a else ""})
+        out.append({**i, "work": w and {k: w[k] for k in ("task", "session", "status")}, "text": "", "stands": "", "status": "none", "why": "", "updated": 0, "fixes": "", "was": "", **({k: a[k] for k in ("text", "stands", "status", "why", "updated", "fixes", "was")} if a else {}), "posted": a["url"] if a else ""})
     return out
 
 
@@ -112,7 +133,7 @@ def post(key: str, text: str, updated: float) -> dict:
         raise jira.JiraError("Connect Jira first")
     if key not in {i["key"] for i in _issues()}:
         raise ValueError(f"{key} is not one of your open issues in these dates")
-    before = _text(key)
+    before, old = _text(key), st.one("SELECT fixes,was FROM answers WHERE key=?", key) or {"fixes": "", "was": ""}
     if not st.change("UPDATE answers SET status='posting', text=?, updated=? WHERE key=? AND updated=? AND status IN ('waiting','failed')", text, time.time(), key, updated):
         raise ValueError("This reply changed meanwhile. Read it again")
     learn_from(key, before, text)
@@ -120,7 +141,7 @@ def post(key: str, text: str, updated: float) -> dict:
     def end(status, url="", why=""):
         st.run("UPDATE answers SET status=?, url=?, why=?, updated=? WHERE key=? AND status='posting'", status, url, why, time.time(), key)
     try:
-        url = jira.comment(key, text)
+        url = jira.correct(key, old["fixes"], old["was"], text) if old["fixes"] else jira.comment(key, text)
     except jira.JiraUnsure as e:
         end("unsure", why=str(e)[:300])
         raise
@@ -128,10 +149,14 @@ def post(key: str, text: str, updated: float) -> dict:
         end("failed", why=str(e)[:300])
         raise
     end("posted", url)
+    st.run("UPDATE answers SET fixes='', was='' WHERE key=?", key)
     return {"url": url}
 
 
 def aside(key: str, status: str, text: str = ""):
+    if store.state().change("UPDATE answers SET status='posted', url=fixes, text=CASE ? WHEN 'posted' THEN ? ELSE was END, fixes='', was='', updated=? WHERE key=? AND fixes<>'' AND status IN ('waiting','failed','unsure')",
+                            status, text.strip(), time.time(), key):
+        return  # a correction: what is in Jira stays there
     if status == "posted" and text.strip():
         learn_from(key, _text(key), text)
         store.state().run("UPDATE answers SET text=? WHERE key=? AND status IN ('waiting','failed','unsure')", text.strip(), key)

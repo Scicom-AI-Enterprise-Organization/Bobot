@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import agents, answers, commands, inbox, insights, issue, jobs, learn, reply, rules, settings, store, talk, tickets
+from . import agents, answers, code, commands, inbox, insights, issue, jobs, learn, reply, rules, settings, store, talk, tickets
 from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -159,6 +159,11 @@ def jira_connected():
     return {"connected": jira.connected()}
 
 
+@app.get("/api/jira/issue/{key}/code")
+def issue_code(key: str):
+    return code.of((tickets.progress().get(key) or {}).get("tasks") or [])
+
+
 @app.get("/api/jira/answers")
 def jira_answers():
     return {"connected": jira.connected(), "issues": answers.listed()}
@@ -180,6 +185,12 @@ def post_answer(key: str, body: Post):
 @app.post("/api/jira/answers/{key}/again")
 def answer_again(key: str):
     return {"run": jobs.start("answers", lambda p: answers.write(p, key=key))}
+
+
+@app.post("/api/jira/answers/{key}/correct")
+def correct_answer(key: str):
+    answers.reopen(key)
+    return {}
 
 
 @app.post("/api/jira/answers/{key}/{what}")

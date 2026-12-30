@@ -54,14 +54,14 @@ def connected() -> bool:
     return bool(cfg["jira_site"] and cfg["jira_email"] and token_for(cfg["jira_email"]))
 
 
-def _get(path: str, _body: dict | None = None, **query) -> dict:
+def _get(path: str, _body: dict | None = None, _method: str | None = None, **query) -> dict:
     cfg = settings.load()
     token = token_for(cfg["jira_email"]) if cfg["jira_site"] and cfg["jira_email"] else ""
     if not token:
         raise JiraError("Jira is not connected. Connect it on the Jira page, under Replies")
     req = urllib.request.Request(f"https://{cfg['jira_site']}{path}?{urllib.parse.urlencode(query)}", json.dumps(_body).encode() if _body else None, {
         "Content-Type": "application/json",
-        "Accept": "application/json", "Authorization": "Basic " + base64.b64encode(f"{cfg['jira_email']}:{token}".encode()).decode()})
+        "Accept": "application/json", "Authorization": "Basic " + base64.b64encode(f"{cfg['jira_email']}:{token}".encode()).decode()}, method=_method)
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.load(r)
@@ -75,12 +75,38 @@ def _get(path: str, _body: dict | None = None, **query) -> dict:
         raise (JiraUnsure if _body else JiraError)(f"Jira did not finish its answer: {e}") from None
 
 
+LINK = re.compile(r"(https?://[^\s<>\"]*[^\s<>\".,;:!?)\]])")
+
+
+def _body(text: str) -> dict:
+    """Plain text for Jira. Only web addresses become something else: links."""
+    def line(words):
+        return [{"type": "text", "text": w, **({"marks": [{"type": "link", "attrs": {"href": w}}]} if LINK.fullmatch(w) else {})} for w in LINK.split(words) if w]
+    return {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": line(x)} for x in text.splitlines() if x.strip()]}
+
+
+def _said(node) -> str:
+    """Only the words of a document, to compare two of them."""
+    return "".join((node.get("text", "") + "".join(_said(n) for n in node.get("content") or [])).split())
+
+
+def correct(key: str, url: str, was: str, text: str) -> str:
+    """Change a comment that was posted from here. Refused when it is not what was posted any more."""
+    m = re.search(r"focusedCommentId=(\d+)$", url)
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]+-\d+", key) or not m:
+        raise JiraError("Bobot does not know which comment this was")
+    path = f"/rest/api/3/issue/{key}/comment/{m[1]}"
+    if _said(_get(path).get("body") or {}) != _said(_body(was)):
+        raise JiraError("The comment was changed in Jira meanwhile. Change it there")
+    _get(path, {"body": _body(text)}, "PUT")
+    return url
+
+
 def comment(key: str, text: str) -> str:
     """Post a comment and return its address."""
     if not re.fullmatch(r"[A-Z][A-Z0-9_]+-\d+", key):
         raise JiraError("That is not an issue key")
-    lines = [{"type": "paragraph", "content": [{"type": "text", "text": line}]} for line in text.splitlines() if line.strip()]
-    out = _get(f"/rest/api/3/issue/{key}/comment", {"body": {"type": "doc", "version": 1, "content": lines}})
+    out = _get(f"/rest/api/3/issue/{key}/comment", {"body": _body(text)})
     return f"https://{settings.load()['jira_site']}/browse/{key}?focusedCommentId={out.get('id', '')}"
 
 

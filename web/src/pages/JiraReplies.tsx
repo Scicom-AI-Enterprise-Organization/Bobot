@@ -9,7 +9,7 @@ import { State } from "./AgentsPage";
 import { plainText } from "./RichText";
 
 export type Answer = { key: string; title: string; url: string; state: string; asked: { who: string; text: string } | null; work: { task: number | null; session: string; status: string } | null;
-  text: string; stands: string; status: string; why: string; updated: number; posted: string };
+  text: string; stands: string; status: string; why: string; updated: number; posted: string; fixes: string; was: string };
 type Answers = { connected: boolean; issues: Answer[] };
 export const WAITS = ["waiting", "failed", "unsure", "posting"];
 const copy = async (text: string) => { await navigator.clipboard.writeText(text); };
@@ -42,6 +42,7 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
                 <div className="min-w-0 flex-1"><a className="font-medium text-primary-text hover:underline" href={`#/jira/${a.key}`}>{a.title}</a>{a.stands && <p className="text-text-2">{a.stands}</p>}</div>
                 {a.work && <State s={a.work.status} />}
                 <Badge variant={a.status === "posted" ? "good" : "default"} dot>{a.status === "posted" ? `Replied ${ago(a.updated)}` : a.status === "skipped" ? "Put aside" : a.updated ? "No reply needed" : "Not written yet"}</Badge>
+                {a.status === "posted" && a.posted.includes("focusedCommentId") && <Correct id={a.key} changed={changed} />}
                 {a.status === "posted" && <a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={a.posted || a.url} target="_blank" rel="noreferrer">See it in Jira<ExternalLink className="size-3" /></a>}
                 <Button size="xs" variant="ghost" disabled={busy} onClick={async () => { await act(api(`/jira/answers/${a.key}/again`, "POST")); changed(); }}>Write a reply</Button>
               </li>
@@ -51,6 +52,11 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
       )}
     </div>
   );
+}
+
+/** Brings a posted reply back to the ones that wait, to change it in Jira. */
+export function Correct({ id, changed }: { id: string; changed: () => void }) {
+  return <Button size="xs" variant="ghost" onClick={async () => { await act(api(`/jira/answers/${id}/correct`, "POST")); changed(); }}>Correct it</Button>;
 }
 
 type Ready = { key: string; title: string; text: string; updated: number; working: boolean };
@@ -126,6 +132,7 @@ export function AnswerCard({ a, connected, busy, changed, title }: { a: Answer; 
         {a.stands && !title && <p className="text-sm">{a.stands}</p>}
         {a.asked && <p className="border-l-2 border-border pl-4 text-sm text-text-2"><span className="font-medium">{a.asked.who}</span> {plainText(a.asked.text)}</p>}
         <div className="flex flex-col gap-1.5">
+          {a.fixes && <p className="border-l-2 border-primary pl-4 text-sm">Corrects <a className="text-primary-text hover:underline" href={a.fixes} target="_blank" rel="noreferrer">your comment in Jira</a>: “{a.was}” Post changes that comment, it adds no new one.</p>}
           <Label htmlFor={`answer-${a.key}`}>Reply</Label>
           <Textarea id={`answer-${a.key}`} value={shown} rows={Math.min(10, Math.max(2, shown.split("\n").length + Math.floor(shown.length / 110)))} readOnly={a.status === "posting"} onChange={(e) => setText(e.target.value)} />
         </div>
@@ -139,7 +146,7 @@ export function AnswerCard({ a, connected, busy, changed, title }: { a: Answer; 
         <Button variant="ghost" onClick={() => done("posted")}>I replied already</Button>
         {a.status !== "unsure" && <Button variant="outline" disabled={busy} onClick={async () => { if (await act(api(`/jira/answers/${a.key}/again`, "POST"))) setText(null); changed(); }}>Write again</Button>}
         {a.status !== "unsure" && (connected
-          ? <Button disabled={!shown.trim() || posting || a.status === "posting"} onClick={post}>{posting ? "Posting…" : "Post"}</Button>
+          ? <Button disabled={!shown.trim() || posting || a.status === "posting"} onClick={post}>{posting ? "Posting…" : a.fixes ? "Post correction" : "Post"}</Button>
           : <Button disabled={!shown.trim()} onClick={async () => { if (await act(copy(shown).then(() => true))) setCopied(true); window.open(a.url, "_blank", "noopener"); }}>Copy and open in Jira</Button>)}
       </CardFooter>
     </Card>

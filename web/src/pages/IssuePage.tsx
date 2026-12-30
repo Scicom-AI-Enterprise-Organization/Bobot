@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ago, useApi, type Work } from "../api";
 import type { PageProps } from "../App";
 import { HandoverSheet, State } from "./AgentsPage";
-import { type Answer, AnswerCard, WAITS } from "./JiraReplies";
+import { type Answer, AnswerCard, Correct, WAITS } from "./JiraReplies";
 import { plainText, RichText } from "./RichText";
 import { SayBox } from "./SayBox";
 import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
@@ -31,6 +31,8 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
       <PageHeader title={i.title.slice(i.key.length + 1)} description={[i.key, i.type, i.priority && `${i.priority} priority`, i.project, `assigned to ${i.assignee || "nobody"}`].filter(Boolean).join(" · ")}
         actions={<><Button variant="outline" asChild><a href={i.url} target="_blank" rel="noreferrer">Open in Jira<ExternalLink /></a></Button><Button variant="outline" onClick={() => setGive(true)}>Hand over</Button></>} />
       <Steps i={i} />
+      <Code id={i.key} />
+      {i.answer?.status === "posted" && i.answer.posted.includes("focusedCommentId") && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1 break-words"><span className="font-medium">Your reply in Jira:</span> {i.answer.text}</span><Correct id={i.key} changed={changed} /></div>}
       {i.agent?.task ? (
         <SayBox task={i.agent.task} who={i.agent.session} there={!!i.agent.there} sent={changed} other={() => setGive(true)}
           hint={i.agent.status === "blocked" ? "Give what it needs, or tell it what to do instead" : i.agent.there === "busy" ? "It is working now. It reads this as soon as it can" : "Tell it what to do next"}
@@ -100,7 +102,6 @@ function Steps({ i }: { i: Full }) {
           ))}
         </ol>
         {i.answer?.stands && <p className="border-l-2 border-primary pl-4 text-sm">{i.answer.stands}</p>}
-        <p className="text-xs text-muted-foreground">Bobot does not see when a fix is merged or goes live.</p>
       </CardContent>
     </Card>
   );
@@ -128,6 +129,45 @@ function Chart({ i }: { i: Full }) {
 
 const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent is stuck", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira" };
 const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-bad-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill" };
+
+type Live = { commit: string; url: string; checked: number; command: string; has: boolean | null; by: { repo: string; commit: string; url: string; at: number } | null };
+type Branch = { repo: string; branch: string; url: string; commit: string; commit_url: string; open_url: string; live: Live | null; also: { name: string; url: string }[];
+  pulls: { number: number; url: string; state: string; isDraft: boolean; baseRefName: string }[] | null };
+const To = ({ href, children }: { href: string; children: React.ReactNode }) => <a className="inline-flex max-w-full items-center gap-1 break-all text-primary-text hover:underline" href={href} target="_blank" rel="noreferrer">{children}<ExternalLink className="size-3 shrink-0" /></a>;
+
+/** The proof: the branch, its pull request, and what production runs, looked up now. */
+function Code({ id }: { id: string }) {
+  const { data } = useApi<Branch[]>(`/jira/issue/${id}/code`, 60000);
+  if (!data?.length) return null;
+  return (
+    <Card>
+      <CardHeader><CardTitle>Code and deployment</CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-6">
+        {data.map((b) => (
+          <dl key={b.repo + b.branch} className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
+            <dt className="text-muted-foreground">Branch</dt>
+            <dd className="flex flex-wrap items-center gap-x-3 gap-y-1"><To href={b.url}>{b.branch}</To><span className="text-muted-foreground">in {b.repo.split("/")[1]}, newest commit</span><To href={b.commit_url}>{b.commit}</To></dd>
+            <dt className="text-muted-foreground">Pull request</dt>
+            <dd className="flex flex-col gap-1">
+              {b.pulls === null ? <span>GitHub did not answer, so Bobot does not know.</span> : b.pulls.length === 0
+                ? <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><Badge>None</Badge><To href={b.open_url}>Open one on GitHub</To></span>
+                : b.pulls.map((p) => <span key={p.number} className="flex flex-wrap items-center gap-x-3 gap-y-1"><To href={p.url}>#{p.number}</To><Badge variant={p.state === "MERGED" ? "good" : p.state === "CLOSED" ? "default" : "info"} dot>{p.state === "MERGED" ? "Merged" : p.state === "CLOSED" ? "Closed" : p.isDraft ? "Draft" : "Open"}</Badge><span className="text-muted-foreground">into {p.baseRefName}</span></span>)}
+              {b.also.length > 0 && <span className="flex flex-wrap gap-x-3 text-muted-foreground">Also in {b.also.map((o) => <To key={o.name} href={o.url}>{o.name}</To>)}</span>}
+            </dd>
+            <dt className="text-muted-foreground">Production</dt>
+            <dd className="flex flex-col gap-1">
+              {!b.live ? <span className="text-muted-foreground">Bobot has no way to check this one.</span> : !b.live.commit ? <span>Production did not answer, so Bobot does not know.</span> : <>
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><Badge variant={b.live.has ? "good" : b.live.has === false ? "warn" : "default"} dot>{b.live.has ? "Live" : b.live.has === false ? "Not live" : "Not known"}</Badge><span>runs</span><To href={b.live.url}>{b.live.commit.slice(0, 7)}</To>{b.live.has === false && <span>without this fix</span>}</span>
+                {b.live.by && <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">Put live {when(b.live.by.at)} by <To href={b.live.by.url}>{b.live.by.repo.split("/")[1]} {b.live.by.commit}</To></span>}
+              </>}
+              {b.live && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">How this was checked, {ago(b.live.checked)}</summary><p className="mt-1">Bobot asked the running service which version it is:</p><code className="mt-1 block break-all">{b.live.command}</code></details>}
+            </dd>
+          </dl>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
 
 function Happened({ e, last, link }: { e: Event; last: boolean; link?: string }) {
   const [all, setAll] = useState(false);
