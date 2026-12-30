@@ -12,7 +12,7 @@ WRITE = """You write Jira comments for one person, in their own style, for them 
 - needs_reply: false when nobody there waits for news from the person, or when only a decision of the person helps.
 - text: the comment, one to three short sentences. Answer what the last comment asked, if it asked something.
 Say only what the issue or the agent's result says. A fix on a branch is not live: say that it is not deployed yet. Never say that something was tested, released or closed when that is not written.
-Say what is not fixed. No branch names, commit ids, file names, agents or tools: the readers are testers and managers. Do not promise a date."""
+Say what is not fixed. No branch names, commit ids, file names, agents or tools: the readers are testers and managers. Do not promise a date. Do not start with a name: this is plain text, so an @ reaches nobody."""
 MOST = 12
 
 
@@ -21,12 +21,12 @@ def _issues() -> list[dict]:
     cfg, work = settings.load(), tickets.progress()
     if not cfg["jira_from"]:
         return []
-    rows = {r["key"]: r for r in store.state().all("SELECT * FROM answers")}
+    rows, site = {r["key"]: r for r in store.state().all("SELECT * FROM answers")}, f"https://{cfg['jira_site']}/"
     out = []
     for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC"):
         m = json.loads(r["meta"])
         day = (m.get("created") or "")[:10]
-        if not m.get("mine") or m.get("closed") or tickets.CLOSED.search(m["status"]) or day < cfg["jira_from"] or (cfg["jira_until"] and day > cfg["jira_until"]):
+        if not m["url"].startswith(site) or not m.get("mine") or m.get("closed") or tickets.CLOSED.search(m["status"]) or day < cfg["jira_from"] or (cfg["jira_until"] and day > cfg["jira_until"]):
             continue
         out.append({"id": r["id"], "key": m["key"], "title": r["title"], "url": m["url"], "state": m["status"], "asked": m.get("waiting"), "work": work.get(m["key"]), "answer": rows.get(m["key"])})
     return out
@@ -53,25 +53,27 @@ def save(key: str, text: str, stands: str, status: str = "waiting", comment: str
 
 def write(progress=lambda text: None, key: str = "", every: bool = False) -> dict:
     """Write what is missing. For one issue when the person asks for it again."""
-    issues = [i for i in _issues() if (i["key"] == key if key else _news(i) or (every and not i["answer"]))][:MOST]
+    issues = [i for i in _issues() if (i["answer"] or {}).get("status") not in ("posting", "unsure") and (i["key"] == key if key else _news(i) or (every and not i["answer"]))][:MOST]
     if not issues:
         return {"written": 0}
     progress(f"Writing {len(issues)} replies")
     kb = store.kb("jira")
     before = {i["key"]: (i["answer"] or {}).get("updated") for i in issues}
     text = "\n\n".join(f"Issue {i['key']}\n" + engine.data("issue", (kb.text(i["id"]) or i["title"])[-5000:]) +
-                       (f"\nWhat the agent that worked on it says ({i['work']['status']}):\n" + engine.data("result", (i["work"]["note"] or i["work"]["why"])[:3500]) if i["work"] else "\nNo agent worked on it.") for i in issues)
+                       (f"\nWhat agents that worked on it say, oldest first (now: {i['work']['status']}):\n" + "\n".join(engine.data("result", n[:3500]) for n in (i["work"].get("results") or [i["work"]["note"] or i["work"]["why"]])[-4:]) if i["work"] else "\nNo agent worked on it.") for i in issues)
     out = engine.ask(f"How the person writes:\n{learn.style_text()}\n\n{text}", ANSWERS, WRITE, ())
     got = {a["key"]: a for a in out["answers"]}
     n = 0
     for i in issues:
-        now = store.state().one("SELECT status,updated FROM answers WHERE key=?", i["key"])
-        if (now or {}).get("updated") != before[i["key"]]:
-            continue  # posted or put aside meanwhile
         a = got.get(i["key"]) or {"text": "", "stands": "", "needs_reply": False}
         wanted = bool(a["text"].strip()) and (a["needs_reply"] or bool(key))
-        save(i["key"], a["text"], a["stands"], "waiting" if wanted else "none", (i["asked"] or {}).get("id", ""))
-        n += wanted
+        # Only over the version that was read: it may be posted or put aside meanwhile
+        new, st = (a["text"].strip(), a["stands"].strip(), "waiting" if wanted else "none", (i["asked"] or {}).get("id", ""), time.time(), i["key"]), store.state()
+        if before[i["key"]] is None:
+            kept = st.change("INSERT OR IGNORE INTO answers(text,stands,status,comment,updated,key,url,why) VALUES(?,?,?,?,?,?,'','')", *new)
+        else:
+            kept = st.change("UPDATE answers SET text=?,stands=?,status=?,comment=?,updated=?,url='',why='' WHERE key=? AND updated=? AND status NOT IN ('posting','unsure')", *new, before[i["key"]])
+        n += bool(wanted and kept)
     return {"written": n}
 
 
@@ -91,11 +93,13 @@ def post(key: str, text: str, updated: float) -> dict:
         raise ValueError("The reply is empty")
     if not jira.connected():
         raise jira.JiraError("Connect Jira first")
+    if key not in {i["key"] for i in _issues()}:
+        raise ValueError(f"{key} is not one of your open issues in these dates")
     if not st.change("UPDATE answers SET status='posting', text=?, updated=? WHERE key=? AND updated=? AND status IN ('waiting','failed')", text, time.time(), key, updated):
         raise ValueError("This reply changed meanwhile. Read it again")
 
     def end(status, url="", why=""):
-        st.run("UPDATE answers SET status=?, url=?, why=?, updated=? WHERE key=?", status, url, why, time.time(), key)
+        st.run("UPDATE answers SET status=?, url=?, why=?, updated=? WHERE key=? AND status='posting'", status, url, why, time.time(), key)
     try:
         url = jira.comment(key, text)
     except jira.JiraUnsure as e:

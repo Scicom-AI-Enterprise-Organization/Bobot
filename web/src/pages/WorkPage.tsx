@@ -3,10 +3,11 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { act, type Agent, ago, api, useApi, useUnsent, type Work } from "../api";
 import { HandoverSheet, State } from "./AgentsPage";
+import { RichText } from "./RichText";
 import { spent, worked } from "./WorkChart";
 
 type News = { ts: number; who: string; status: string; text: string };
-type Full = Work & { asked: string; chat: string; news: News[]; agent: Agent | null; issues: { key: string; title: string; url: string }[] };
+type Full = Work & { asked: string; chat: string; news: News[]; agent: Agent | null; talk: { ts: number; me: boolean; text: string }[]; issues: { key: string; title: string; url: string }[] };
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DID: Record<string, string> = { doing: "started", done: "finished", blocked: "is stuck and needs you" };
 
@@ -23,6 +24,12 @@ export function WorkPage({ task }: { task: string }) {
     if (await act(api(`/agents/work/${task}/say`, "POST", { text }), `Sent to ${w.session}`)) setText("");
     setBusy(false); void reload();
   };
+  // The card, and the agent's own window: the same news is often in both, so the note is folded when the agent wrote to the person right after it
+  const said = [
+    ...w.news.map((n) => ({ mine: n.who === "you", ts: n.ts, text: n.text, fold: n.who !== "you" && w.talk.some((t) => !t.me && t.ts >= n.ts && t.ts - n.ts < 180),
+      who: n.who === "you" ? (n.status === "done" ? "You marked it as finished" : "You") : `${n.who} ${n.text && n.status === "doing" ? "wrote" : DID[n.status] ?? "wrote"}` })),
+    ...w.talk.map((t) => ({ mine: t.me, ts: t.ts, text: t.text, fold: false, who: t.me ? `You, in ${w.session}'s own window` : `${w.session}, in its own window` })),
+  ].sort((a, b) => a.ts - b.ts);
   const told = w.status === "todo" && w.news[w.news.length - 1]?.who === "you";
   return (
     <>
@@ -41,8 +48,7 @@ export function WorkPage({ task }: { task: string }) {
       )}
       <ol className="flex flex-col gap-3">
         <Said who="Asked" ts={w.given} text={w.asked || w.title} fold />
-        {w.news.map((n, i) => <Said key={i} mine={n.who === "you"} ts={n.ts} text={n.text}
-          who={n.who === "you" ? (n.status === "done" ? "You marked it as finished" : "You") : `${n.who} ${n.text && n.status === "doing" ? "wrote" : DID[n.status] ?? "wrote"}`} />)}
+        {said.map((s) => <Said key={`${s.ts}${s.who}`} {...s} />)}
       </ol>
       <Card className="flex flex-col gap-2 p-4">
         <Label htmlFor="say">Write to {w.session || "the agent"}</Label>
@@ -65,7 +71,7 @@ function Said({ who, ts, text, mine, fold }: { who: string; ts: number; text: st
   return (
     <li className={`border-l-2 py-1 pl-4 ${mine ? "border-primary" : "border-border"}`}>
       <div className="text-sm"><span className="font-medium">{who}</span> <span className="text-xs text-muted-foreground">{when(ts)}</span></div>
-      {text && <p className={`mt-1 text-sm break-words whitespace-pre-wrap text-text-2 ${all ? "" : "line-clamp-3"}`}>{text}</p>}
+      {text && <p className={`mt-1 text-sm break-words text-text-2 ${all ? "" : "line-clamp-3"}`}>{all ? <RichText text={text} /> : text}</p>}
       {fold && text.length > 240 && <button type="button" className="text-sm text-primary-text hover:underline" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}
     </li>
   );

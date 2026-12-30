@@ -45,9 +45,12 @@ def progress() -> dict[str, dict]:
     st = store.state()
     work = {w["task"]: w for w in agents.work()}
     out: dict[str, dict] = {}
+    all_of: dict[str, set] = {}
 
     def add(key, task):
         w = work.get(task)
+        if w:
+            all_of.setdefault(key, set()).add(task)
         if w and (key not in out or w["given"] > out[key]["given"]):
             out[key] = {"task": task, "session": w["session"], "status": w["status"], "note": w["note"], "given": w["given"], "ended": w["ended"], "why": ""}
     for w in work.values():
@@ -61,6 +64,8 @@ def progress() -> dict[str, dict]:
             add(r["key"], r["task"])
         elif r["key"] not in out:
             out[r["key"]] = {"task": None, "session": "", "status": "person", "note": "", "given": r["created"], "why": r["why"]}
+    for key, tasks in all_of.items():
+        out[key]["results"] = [work[t]["note"] for t in sorted(tasks) if work[t]["status"] == "done" and work[t]["note"]]
     return out
 
 

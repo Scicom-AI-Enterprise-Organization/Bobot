@@ -3,7 +3,7 @@ import {
 } from "@aies-application/scicom-design-system/components";
 import { ExternalLink, Inbox, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { act, ago, api, useApi, useUnsent } from "../api";
+import { act, ago, api, useApi, useEdit, useUnsent } from "../api";
 import type { PageProps } from "../App";
 import { State } from "./AgentsPage";
 
@@ -49,14 +49,14 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
 }
 
 function AnswerCard({ a, connected, busy, changed }: { a: Answer; connected: boolean; busy: boolean; changed: () => void }) {
-  const [text, setText] = useState<string | null>(null);
+  const [text, setText] = useEdit(`jira-${a.key}`);
   const [posting, setPosting] = useState(false);
   const shown = text ?? a.text;
-  const done = async (what: "posted" | "skipped", said: string) => { await act(api(`/jira/answers/${a.key}/${what}`, "POST"), said); changed(); };
+  const done = async (what: "posted" | "skipped", said: string) => { if (await act(api(`/jira/answers/${a.key}/${what}`, "POST"), said)) setText(null); changed(); };
   const post = async () => {
     setPosting(true);
-    await act(api(`/jira/answers/${a.key}/post`, "POST", { text: shown, updated: a.updated }), `Posted in ${a.key}`);
-    setPosting(false); setText(null); changed();
+    if (await act(api(`/jira/answers/${a.key}/post`, "POST", { text: shown, updated: a.updated }), `Posted in ${a.key}`)) setText(null);
+    setPosting(false); changed();
   };
   return (
     <Card>
@@ -79,7 +79,7 @@ function AnswerCard({ a, connected, busy, changed }: { a: Answer; connected: boo
       <CardFooter className="flex-wrap justify-end gap-2">
         <Button variant="ghost" onClick={() => done("skipped", "Put aside")}>Put aside</Button>
         <Button variant="ghost" onClick={() => done("posted", "Marked as replied by you")}>I replied already</Button>
-        {a.status !== "unsure" && <Button variant="outline" disabled={busy} onClick={async () => { await act(api(`/jira/answers/${a.key}/again`, "POST"), "Writing it again"); setText(null); changed(); }}>Write again</Button>}
+        {a.status !== "unsure" && <Button variant="outline" disabled={busy} onClick={async () => { if (await act(api(`/jira/answers/${a.key}/again`, "POST"), "Writing it again")) setText(null); changed(); }}>Write again</Button>}
         {a.status !== "unsure" && (connected
           ? <Button disabled={!shown.trim() || posting || a.status === "posting"} onClick={post}>{posting ? "Posting…" : "Post"}</Button>
           : <Button disabled={!shown.trim()} onClick={() => { void act(copy(shown), "Copied. Paste it as a comment, then press “I replied already”"); window.open(a.url, "_blank", "noopener"); }}>Copy and open in Jira</Button>)}

@@ -42,7 +42,7 @@ def sessions() -> list[dict]:
         if s.get("gone_since") or s.get("status") in ("dead", "ended"):
             continue
         goal = s.get("goal") if isinstance(s.get("goal"), dict) else {}
-        out.append({"name": s["name"], "num": s["num"], "agent": s["agent"], "status": s["status"], "folder": s["cwd"],
+        out.append({"id": s.get("id") or "", "name": s["name"], "num": s["num"], "agent": s["agent"], "status": s["status"], "folder": s["cwd"],
                     "model": s.get("model", ""), "goal": goal.get("text") or goal.get("goal") or "", "last_seen": s.get("last_seen")})
     return out
 
@@ -142,7 +142,7 @@ def say(task: int, text: str):
         raise AgentsError("Write something first")
     if w["session"] not in {s["name"] for s in sessions()}:
         raise AgentsError(f"{w['session'] or 'The agent'} is not running now")
-    _op("send", to=w["session"], message=f"About card #{task} ({w['title']}), written by the user in Bobot:\n\n{text[:6000]}\n\n"
+    _op("send", to=w["session"], message=f"About your card #{task} on the board, written by the user in Bobot:\n\n{text[:6000]}\n\n"
         + (f"{rules.text('work')}\n\n" if rules.text("work") else "") +
         "Move the card to doing when you go on with it. Answer in the card's note, where the user reads it: done with the result, or blocked with what you need.")
     _news(task, "you", "", text)

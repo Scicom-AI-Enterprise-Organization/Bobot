@@ -5,6 +5,7 @@ The API token is kept in the macOS Keychain (elsewhere in a file only the person
 never in the settings, the knowledge base or anything Claude sees.
 """
 import base64
+import http.client
 import json
 import re
 import shutil
@@ -70,7 +71,7 @@ def _get(path: str, _body: dict | None = None, **query) -> dict:
         raise JiraError("Jira refused the email or token. Connect again on the Jira page, under Replies" if e.code == 401 else "Jira does not allow this for your account" if e.code == 403 else f"Jira answered {e.code}") from None
     except urllib.error.URLError as e:
         raise JiraError(f"Could not reach Jira: {e}") from None
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise (JiraUnsure if _body else JiraError)(f"Jira did not finish its answer: {e}") from None
 
 

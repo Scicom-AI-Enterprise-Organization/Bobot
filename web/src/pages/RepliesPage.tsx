@@ -4,7 +4,7 @@ import {
 } from "@aies-application/scicom-design-system/components";
 import { Bot, Inbox, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { act, ago, api, type Draft, useApi, useTab } from "../api";
+import { act, ago, api, type Draft, useApi, useEdit, useTab } from "../api";
 import type { PageProps } from "../App";
 import { State } from "./AgentsPage";
 
@@ -54,7 +54,7 @@ function HowAutomatic({ overview }: { overview: NonNullable<PageProps["overview"
 }
 
 function DraftCard({ d, changed }: { d: Draft; changed: () => void }) {
-  const [text, setText] = useState<string | null>(null);
+  const [text, setText] = useEdit(`draft-${d.id}`);
   const [handing, setHanding] = useState(false);
   const shown = text ?? d.text;
   const open = d.status === "waiting" || d.status === "failed";
@@ -121,8 +121,8 @@ function DraftCard({ d, changed }: { d: Draft; changed: () => void }) {
         <CardFooter className="justify-end gap-2">
           <Button variant="ghost" onClick={async () => { await act(api(`/drafts/${d.id}/answered`, "POST"), "Marked as answered by you"); changed(); }}>I replied already</Button>
           <Button variant="ghost" onClick={async () => { await act(api(`/drafts/${d.id}/discard`, "POST"), "Put aside"); changed(); }}>Put aside</Button>
-          {open && <Button variant="outline" onClick={async () => { await act(api("/drafts", "POST", { chat: d.chat }), "Writing a new draft"); setText(null); changed(); }}>Draft again</Button>}
-          {open && <Button disabled={!shown.trim()} onClick={async () => { await act(api(`/drafts/${d.id}/send`, "POST", { text: shown, updated: d.updated }), "Sending in Teams"); setText(null); changed(); }}>Send</Button>}
+          {open && <Button variant="outline" onClick={async () => { if (await act(api("/drafts", "POST", { chat: d.chat }), "Writing a new draft")) setText(null); changed(); }}>Draft again</Button>}
+          {open && <Button disabled={!shown.trim()} onClick={async () => { if (await act(api(`/drafts/${d.id}/send`, "POST", { text: shown, updated: d.updated }), "Sending in Teams")) setText(null); changed(); }}>Send</Button>}
         </CardFooter>
       )}
     </Card>

@@ -9,11 +9,12 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import agents, answers, insights, jobs, learn, reply, rules, settings, store, tickets
+from . import agents, answers, insights, jobs, learn, reply, rules, settings, store, talk, tickets
 from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -51,6 +52,12 @@ async def only_the_dashboard(request: Request, call_next):
 @app.exception_handler(jira.JiraError)
 async def said_no(_, e):
     return JSONResponse({"detail": str(e)}, 400)
+
+
+@app.exception_handler(RequestValidationError)
+async def not_understood(_, e):
+    """Without what was sent: that can be a token."""
+    return JSONResponse({"detail": "; ".join(f"{'.'.join(str(p) for p in x['loc'][1:])}: {x['msg']}" for x in e.errors())}, 422)
 
 
 @app.get("/api/hello")
@@ -426,7 +433,8 @@ def one_work(task: int):
         agent = None
     keys = {k for k, p in tickets.progress().items() if p["task"] == task}
     found = [{"key": m["key"], "title": r["title"], "url": m["url"]} for r in store.kb("jira").all("SELECT title,meta FROM items") if (m := json.loads(r["meta"]))["key"] in keys]
-    return {**out, "agent": agent, "issues": found}
+    own = talk.read(agent["id"], out["given"], out["ended"] and out["ended"] + 300) if agent else []  # it answers there right after it closed the card
+    return {**out, "agent": agent, "issues": found, "talk": own}
 
 
 class Say(BaseModel):

@@ -91,9 +91,15 @@ export function useTab<T extends string>(tabs: readonly T[]): [T, (tab: string) 
 
 /** Text that is not sent yet. It is kept on this computer until it is, so leaving the page does not lose it. */
 export function useUnsent(name: string): [string, (text: string) => void] {
+  const [text, setText] = useEdit(name);
+  return [text ?? "", (t) => setText(t || null)];
+}
+
+/** The same for a text that Bobot wrote: null while the person has not changed it. */
+export function useEdit(name: string): [string | null, (text: string | null) => void] {
   const key = `bobot-unsent-${name}`;
-  const [text, setText] = useState(() => localStorage.getItem(key) ?? "");
-  return [text, (t) => { setText(t); if (t) localStorage.setItem(key, t); else localStorage.removeItem(key); }];
+  const [text, setText] = useState(() => localStorage.getItem(key));
+  return [text, (t) => { setText(t); if (t !== null) localStorage.setItem(key, t); else localStorage.removeItem(key); }];
 }
 
 /** What follows the page in the address: 315 in #/agents/315. */

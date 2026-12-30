@@ -1018,3 +1018,69 @@ def test_rules_reach_agents_and_replies(desk):
         rules.save("y" * 500, "both")
     rules.remove(a)
     assert a not in [r["id"] for r in rules.listed()]
+
+
+def test_a_jira_reply_is_safe_while_it_is_posted(desk, monkeypatch):
+    from bobot import agents, answers, engine, settings, store
+    from bobot.ingest import jira
+    st = store.state()
+    monkeypatch.setattr(jira, "connected", lambda: True)
+    monkeypatch.setattr(engine, "ask", lambda prompt, *a, **k: desk.asked.append((prompt,)) or {"answers": [{"key": "OPS-7", "stands": "s", "needs_reply": True, "text": "new"}]})
+    answers.save("OPS-7", "old", "s")
+    seen = st.value("SELECT updated FROM answers")
+
+    def slow(k, t):  # "Write again" is pressed while it goes out
+        assert answers.write(key="OPS-7") == {"written": 0}
+        return "https://a/1"
+    monkeypatch.setattr(jira, "comment", slow)
+    answers.post("OPS-7", "old", seen)
+    assert st.one("SELECT text,status FROM answers") == {"text": "old", "status": "posted"} and not desk.asked
+    settings.save({"jira_site": "b.atlassian.net"})  # another site has other issues with the same keys
+    answers.save("OPS-3", "x", "y")
+    with pytest.raises(ValueError, match="not one of your"):
+        answers.post("OPS-3", "x", st.value("SELECT updated FROM answers WHERE key='OPS-3'"))
+    settings.save({"jira_site": "a.atlassian.net"})
+    # Two pieces of work for one issue: the reply knows both results
+    for n, note in ((8, "digits are fixed"), (9, "slash is fixed")):
+        desk.state["tasks"].append({"id": n, "title": "Jira OPS-2: part", "note": note, "status": "done", "owner": "hawk", "by": "bobot", "created_at": f"2026-12-1{n - 7}T10:00:00+08:00"})
+    agents.track()
+    answers.write()
+    assert "digits are fixed" in desk.asked[-1][0] and "slash is fixed" in desk.asked[-1][0]
+
+
+def test_a_token_never_comes_back(home, monkeypatch):
+    import http.client
+
+    from fastapi.testclient import TestClient
+    from bobot import server, settings
+    from bobot.ingest import jira
+    web = TestClient(server.app, base_url="http://127.0.0.1")
+    out = web.post("/api/jira/connect", json={"email": "a@b.c", "token": "s3cret-token"}, headers={"x-bobot": settings.key()})
+    assert out.status_code == 422 and "s3cret" not in out.text and "site" in out.text
+    settings.save({"jira_site": "a.atlassian.net", "jira_email": "a@b.c"})
+    monkeypatch.setattr(jira, "token_for", lambda e: "t")
+
+    def cut(*a, **k):
+        raise http.client.IncompleteRead(b"")
+    monkeypatch.setattr(jira.urllib.request, "urlopen", cut)
+    with pytest.raises(jira.JiraUnsure):  # it may be there: not offered again as failed
+        jira.comment("OPS-1", "x")
+
+
+def test_the_agents_own_window(home, tmp_path, monkeypatch):
+    from bobot import talk
+    sid = "0" * 8 + "-0000-0000-0000-" + "0" * 12
+    (tmp_path / "p").mkdir()
+
+    def line(sec, kind, text, **more):
+        said = {"content": [{"type": "text", "text": text}]} if kind == "assistant" else {"content": text}
+        return json.dumps({"type": kind, "timestamp": f"2026-12-30T02:00:{sec:02d}Z", "message": {**said, **more.pop("message", {})}, **more})
+    human = {"origin": {"kind": "human"}}
+    (tmp_path / "p" / f"{sid}.jsonl").write_text("\n".join([
+        line(1, "user", "too old", **human), line(5, "user", 'use dev <pasted_content id="1">x</pasted_content id="1">', **human), line(6, "assistant", "looking", message={"stop_reason": "tool_use"}),
+        line(7, "user", "a human notice from a hook"), line(8, "assistant", "a helper", message={"stop_reason": "end_turn"}, isSidechain=True),
+        "human end_turn, not json", line(9, "assistant", "**Done**", message={"stop_reason": "end_turn"}), line(30, "user", "something else", **human)]))
+    monkeypatch.setattr(talk, "PROJECTS", tmp_path)
+    at = lambda sec: 1798596000 + sec
+    assert [(m["me"], m["text"]) for m in talk.read(sid, at(3), at(20))] == [(True, "use dev x"), (False, "**Done**")]
+    assert len(talk.read(sid, at(3))) == 3 and talk.read("../x", 0) == [] and talk.read("", 0) == []
