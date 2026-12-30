@@ -35,7 +35,6 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
         actions={<><Button variant="outline" asChild><a href={i.url} target="_blank" rel="noreferrer">Open in Jira<ExternalLink /></a></Button><Button variant="outline" onClick={() => setGive(true)}>Hand over</Button></>} />
       <Steps i={i} changed={changed} />
       <Code id={i.key} />
-      <IssueSounds id={i.key} />
       <Talk id={i.key} changed={changed} />
       {i.answer?.status === "posted" && i.answer.posted.includes("focusedCommentId") && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1 break-words"><span className="font-medium">Your reply in Jira:</span> {i.answer.text}</span><Correct id={i.key} changed={changed} /></div>}
       {i.agent?.task ? (
@@ -65,6 +64,7 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
           </CardContent>
         </Card>
       </div>
+      <IssueSounds id={i.key} />
       {give && <HandoverSheet onClose={() => setGive(false)} title={i.title} note={`Jira issue ${i.key}: ${i.url}`} />}
     </>
   );
