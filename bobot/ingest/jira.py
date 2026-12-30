@@ -102,6 +102,9 @@ def waiting_for(comments: list[dict], me: str) -> dict | None:
     return None
 
 
+READ = "jira_read_2"  # a new number reads everything once more: 2 added the dates
+
+
 def dates(f: dict) -> dict:
     """When it was raised and when it was done."""
     done = ((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done"
@@ -135,7 +138,7 @@ def save(issue: dict, site: str, me: str = ""):
 def sync(progress=lambda text: None) -> dict:
     """Issues the person has, raised or watches. The first time: half a year, every open issue assigned to them however old, and what they solved in a year. After that: what changed."""
     cfg, st, n, page = settings.load(), store.state(), 0, None
-    started, last = time.time(), st.note("jira_read")
+    started, last = time.time(), st.note(READ)
     # Minutes back from now, so the time zone of the Jira profile does not matter
     window = f"-{int((started - last) / 60) + 10}m" if last else "-180d"
     jql = f"(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= {window}"
@@ -158,5 +161,5 @@ def sync(progress=lambda text: None) -> dict:
             break
         if not page or page == before:  # do not count as read what was not
             raise JiraError("Jira did not give the next page")
-    st.set_note("jira_read", started)
+    st.set_note(READ, started)
     return {"issues": n}

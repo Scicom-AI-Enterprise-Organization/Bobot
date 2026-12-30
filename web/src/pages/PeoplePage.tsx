@@ -19,20 +19,20 @@ export function PeoplePage({ overview }: PageProps) {
   const rows = (data ?? []).filter((c) => (!policy.length || policy.includes(c.policy)) && (!kind.length || kind.includes(c.kind)));
   const count = (f: (c: Chat) => boolean) => (data ?? []).filter(f).length;
   const open = data?.find((c) => c.id === openId);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<Chat[]>([]); // the chats shown in the question: only those change
   const answered = (data ?? []).filter((c) => c.policy !== "ignore" && c.kind !== "bot" && c.kind !== "channel");
-  const toDraft = answered.filter((c) => c.policy === "auto"), toAuto = answered.filter((c) => c.policy === "draft");
-  const all = async (policy: Policy, done: string) => { await act(api("/chats/policy", "POST", { policy }), done); void reload(); };
+  const toDraft = (data ?? []).filter((c) => c.policy === "auto"), toAuto = answered.filter((c) => c.policy === "draft");
+  const all = async (policy: Policy, done: string) => { await act(api("/chats/policy", "POST", { policy, chats: asking.map((c) => c.id) }), done); void reload(); };
   const autoOff = overview && overview.settings.reply_mode !== "auto" && count((c) => c.policy === "auto") > 0;
   return (
     <>
       <PageHeader title="People and chats" description="Who Bobot answers and who it ignores. It suggests a choice for each chat. Yours always wins."
         actions={answered.length > 0 && <>
           {toDraft.length > 0 && <Button variant="outline" onClick={() => all("draft", "All chats: draft for me")}>Draft for me in all</Button>}
-          {toAuto.length > 0 && <Button onClick={() => setAsking(true)}>Reply automatically in all</Button>}
+          {toAuto.length > 0 && <Button onClick={() => setAsking(toAuto)}>Reply automatically in all</Button>}
         </>} />
-      <ConfirmDialog tone="primary" open={asking} onOpenChange={setAsking} title={`Reply automatically in ${answered.length} chats?`}
-        description={`${answered.map((c) => c.title).join(", ")}. Replies go out under your name when every check passes, and people are not told that Bobot wrote them. Ignored chats stay ignored.`}
+      <ConfirmDialog tone="primary" open={asking.length > 0} onOpenChange={(o) => { if (!o) setAsking([]); }} title={`Reply automatically in ${asking.length} more ${asking.length === 1 ? "chat" : "chats"}?`}
+        description={`${asking.map((c) => c.title).join(", ")}. Replies go out under your name when every check passes, and people are not told that Bobot wrote them. Ignored chats stay ignored.`}
         confirmLabel="Reply automatically in all" onConfirm={() => all("auto", "All chats: reply automatically")} />
       {autoOff && (
         <Alert><Info /><AlertTitle>Automatic replies are off for everyone</AlertTitle>

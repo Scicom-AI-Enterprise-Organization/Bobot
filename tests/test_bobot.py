@@ -497,10 +497,13 @@ def test_all_answered_chats_change_at_once(chat):
     policies = lambda: {r["id"]: (r["policy"], r["policy_by"]) for r in chat.all("SELECT id,policy,policy_by FROM chats")}
     before = policies()
     assert web.post("/api/chats/policy", json={"policy": "ignore"}).status_code == 400 and policies() == before
-    assert web.post("/api/chats/policy", json={"policy": "auto"}).status_code == 200
-    assert policies() == {**before, "c1": ("auto", "you")}  # the ignored ones stay as they are
+    assert web.post("/api/chats/policy", json={"policy": "auto"}).status_code == 200 and policies() == before  # none were confirmed
+    chat.run("INSERT INTO chats(id,kind,title,policy) VALUES('new','dm','Turned up later','draft')")
+    web.post("/api/chats/policy", json={"policy": "auto", "chats": ["c1", "b1", "g1"]})
+    assert policies() == {**before, "c1": ("auto", "you"), "new": ("draft", policies()["new"][1])}  # the ignored ones stay as they are
+    chat.run("UPDATE chats SET policy='auto' WHERE id='b1'")
     web.post("/api/chats/policy", json={"policy": "draft"})
-    assert policies()["c1"] == ("draft", "you")
+    assert policies()["c1"] == ("draft", "you") and policies()["b1"][0] == "draft" and policies()["g1"] == before["g1"]
 
 
 def test_insights_count_what_was_read(chat):
@@ -518,6 +521,38 @@ def test_insights_count_what_was_read(chat):
     assert t["messages"] == 7 and t["mine"][0][10] == 1 and t["theirs"][0][10] == 5
     assert {r["name"]: r["n"] for r in t["asks"]} == {"Wei Ling": 1, "Ben": 1}
     assert t["my_wait"] == 300 and t["answers_me"] == [{"name": "Wei Ling", "n": 1, "wait": 120}]
+
+
+def test_an_answer_after_a_second_try_counts(chat):
+    from bobot import insights, store
+    from bobot.ingest import teams
+    store.kb("teams").run("DELETE FROM messages")
+    now, hour = int(time.time() * 1000), 3_600_000
+    teams.save_messages({"id": "c1", "messages": [{"ts": now - 60 * hour, "who": "Wei Ling", "text": "done?"}, {"ts": now - hour, "who": "Wei Ling", "text": "hello?"}, {"ts": now - hour + 300_000, "who": "Aina Yusof", "text": "yes"}]})
+    assert insights.talk()["my_wait"] == 300
+
+
+def test_the_label_matches_the_days():
+    from bobot import insights
+    assert [s["label"] for d in (0.5, 3, 7, 14, 30, 90, 91) for s in insights._spread([d]) if s["n"]] == [
+        "Same day", "1 to 3 days", "4 to 7 days", "8 to 14 days", "15 to 30 days", "31 to 90 days", "Over 90 days"]
+
+
+def test_a_stranger_in_the_playground_sees_no_handovers(chat, sender, monkeypatch):
+    from bobot import agents, reply, settings
+    settings.save({"agents_enabled": True})
+    asked = []
+    monkeypatch.setattr(agents, "handovers", lambda c=None: asked.append(c) or [])
+    reply.try_out("", [{"me": False, "text": "hi, done?"}])
+    assert not asked
+
+
+def test_the_dates_for_issues_are_days(home):
+    from bobot import settings
+    assert settings.save({"jira_from": "2026-12-01", "jira_until": ""})["jira_from"] == "2026-12-01"
+    for bad in ("yesterday", "2026-13-01", "01/12/2026"):
+        with pytest.raises(ValueError):
+            settings.save({"jira_until": bad})
 
 
 def test_insights_measure_issues(home):
@@ -661,6 +696,10 @@ def test_a_higher_unread_count_starts_a_check(home, monkeypatch):
         title[0] = text
         watch.look()
         assert watch.count == count and jobs.due(now, watch) == wanted
+    with store.lock("browser"):  # Bobot has tabs of its own open
+        title[0] = "(9) Chat | Microsoft Teams\n"
+        watch.look()
+    assert watch.count == 2
     watch.news, title[0] = False, "(1) Chat | Microsoft Teams\n"  # read elsewhere: nothing new
     watch.look()
     assert jobs.due(now, watch) == [] and jobs.due(now + 1000, watch) == ["poll"]

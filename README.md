@@ -6,6 +6,7 @@ An agent that runs on your own computer, learns how you work and write, and draf
 - **Answers like you:** it studies the messages you wrote and keeps a style you can read and edit.
 - **Try it first:** the playground on the style page shows how Bobot would answer a message, without sending anything.
 - **Shows your work in numbers:** when you are active, who asks and answers the most, and how long your Jira issues take.
+- **You choose which issues it works on:** set from and until dates on the Jira page, then hand those issues to an agent in one step.
 - **You choose who it answers:** ignore, draft or automatic, for each chat.
 - **Works as a swarm:** a planner, several researchers side by side, a writer and a checker for every reply.
 - **Thinks with Claude Code or Codex**, with your own sign-in. It starts with Claude Opus; change the engine or model in Settings. Chrome is always driven by Claude.

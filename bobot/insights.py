@@ -15,7 +15,7 @@ DAY = 86400
 APPS = {"Workflows", "Power Automate"}  # Teams apps that post under their own name
 ASKS = re.compile(r"\?|^\W*(can|could|would|do|does|did|is|are|how|what|when|where|which|who|why|any|boleh|macam mana|bila|apa|siapa|kenapa|mana|ada)\b", re.I)
 GREETING = re.compile(r"^\W*(hi|hey|hello|hai|bro|salam|morning|good (morning|afternoon|evening))\b", re.I)
-SPREAD = (("Same day", 1), ("1 to 3 days", 3), ("4 to 7 days", 7), ("8 to 14 days", 14), ("15 to 30 days", 30), ("31 to 90 days", 90), ("Over 90 days", float("inf")))
+SPREAD = (("Same day", 1), ("1 to 3 days", 4), ("4 to 7 days", 8), ("8 to 14 days", 15), ("15 to 30 days", 31), ("31 to 90 days", 91), ("Over 90 days", float("inf")))  # below this many days
 
 
 def _spread(days: list[float]) -> list[dict]:
@@ -63,7 +63,8 @@ def talk(days: int = 0) -> dict:
                     else:
                         answers_me[m["who"]].append(wait)
                 waiting = m
-            waiting = waiting or m
+            elif not waiting or m["ts"] - waiting["ts"] > DAY * 1000:  # asked again after a day: the wait starts over
+                waiting = m
     every = [w for ws in my_waits.values() for w in ws]
     return {
         "from": first and first / 1000, "messages": sum(map(sum, mine)) + sum(map(sum, theirs)), "mine_total": sum(map(sum, mine)),

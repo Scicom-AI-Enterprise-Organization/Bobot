@@ -117,7 +117,7 @@ def compose(chat: dict, rows: list[dict], alone: bool, asked: bool, step) -> dic
             found = list(pool.map(research, lookups))
     trace["found"] = found
     known = engine.data("what the lookups found", json.dumps(found, ensure_ascii=False, indent=1)) if found else "No lookups were needed."
-    work = [f"{h['title']} ({h['session']}): {h['status']}. {h['result'][:800]}" for h in agents.handovers(chat_id)] if cfg["agents_enabled"] else []
+    work = [f"{h['title']} ({h['session']}): {h['status']}. {h['result'][:800]}" for h in agents.handovers(chat_id)] if cfg["agents_enabled"] and chat_id else []
     if work:
         known += "\n" + engine.data("work handed to agents for this chat", "\n".join(work))
 

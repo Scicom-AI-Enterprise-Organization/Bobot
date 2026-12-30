@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import threading
+import time
 from pathlib import Path
 
 HOME = Path(os.environ.get("BOBOT_HOME", Path.home() / ".bobot"))
@@ -43,6 +44,8 @@ DEFAULTS = {
     "jira_site": "",   # such as company.atlassian.net
     "jira_email": "",
     "jira_minutes": 60,
+    "jira_from": "",   # work only on issues raised from this day, such as 2026-12-01
+    "jira_until": "",  # until this day
     "agents_enabled": True,
     "agents_url": "http://127.0.0.1:7717",
     # Nothing runs by itself until the person has turned it on
@@ -107,6 +110,12 @@ def check(changes: dict) -> dict:
             raise ValueError(f"{key} must be one of {', '.join(c or 'empty' for c in CHOICES[key])}")
     if changes.get("jira_site") and not re.fullmatch(r"[a-z0-9-]+\.atlassian\.net", changes["jira_site"]):
         raise ValueError("jira_site must look like company.atlassian.net")
+    for key in ("jira_from", "jira_until"):
+        if changes.get(key):
+            try:
+                time.strptime(changes[key], "%Y-%m-%d")
+            except ValueError:
+                raise ValueError(f"{key} must be a day such as 2026-12-31") from None
     if not re.fullmatch(r"[\w.:/-]{0,80}", changes.get("codex_model", "")):
         raise ValueError("codex_model must be a model name")
     if "agents_url" in changes and not changes["agents_url"].startswith(("http://127.0.0.1:", "http://localhost:")):

@@ -128,7 +128,11 @@ class Watch:
         self.count, self.news = None, False
 
     def look(self):
-        before, self.count = self.count, teams.unread_count() if settings.load()["teams_watch"] else None
+        try:
+            with store.lock("browser"):  # Bobot's own Teams tabs show a count too: look only when it has none open
+                before, self.count = self.count, teams.unread_count() if settings.load()["teams_watch"] else None
+        except store.Busy:
+            return
         if None not in (before, self.count) and self.count > before:
             self.news = True
 
@@ -163,7 +167,7 @@ def scheduler(stop: threading.Event):
                 watch.look()
             if "first" not in active():
                 for job in due(time.time(), watch):
-                    if job in TEAMS_JOBS:
+                    if job == "poll":  # the daily read leaves unread chats alone, so the news is still waiting after it
                         watch.news = False
                     start(job)
         except Exception:

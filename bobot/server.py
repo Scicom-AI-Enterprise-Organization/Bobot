@@ -169,15 +169,22 @@ def change_chat(chat_id: str, change: ChatChange):
 
 class PolicyForAll(BaseModel):
     policy: str
+    chats: list[str] = []
 
 
 @app.post("/api/chats/policy")
 def change_all(body: PolicyForAll):
-    """Every chat Bobot answers, at once. Ignored chats stay ignored."""
-    if body.policy not in ("draft", "auto"):
+    """Many chats at once. Automatic only for the chats the person saw and confirmed: one that turned up since is not included.
+    Back to drafts takes every chat, whatever it is. Ignored chats stay ignored."""
+    st = store.state()
+    if body.policy == "draft":
+        st.run("UPDATE chats SET policy='draft', policy_by='you', reason='You chose this for all chats' WHERE policy='auto'")
+    elif body.policy == "auto":
+        for chat_id in body.chats:
+            st.run("UPDATE chats SET policy='auto', policy_by='you', reason='You chose this for all chats' WHERE id=? AND policy='draft' "
+                   "AND kind IN ('dm','group','meeting')", chat_id)
+    else:
         raise HTTPException(400, "policy must be draft or auto")
-    store.state().run("UPDATE chats SET policy=?, policy_by='you', reason='You chose this for all chats' WHERE policy IN ('draft','auto') AND policy<>? "
-                      "AND kind IN ('dm','group','meeting')", body.policy, body.policy)
     return chats()
 
 
