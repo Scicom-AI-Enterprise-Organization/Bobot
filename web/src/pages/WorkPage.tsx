@@ -6,7 +6,7 @@ import { HandoverSheet, State } from "./AgentsPage";
 import { Commands, type Offer, type Ran } from "./Commands";
 import { RichText } from "./RichText";
 import { SayBox } from "./SayBox";
-import { type Clip, Player, Sounds } from "./Sound";
+import { type Clip, ClipRows } from "./Sound";
 import { spent, worked } from "./WorkChart";
 
 type News = { ts: number; who: string; status: string; text: string };
@@ -26,8 +26,8 @@ export function WorkPage({ task }: { task: string }) {
       who: n.who === "you" ? (n.status === "done" ? "You marked it as finished" : "You") : n.who === "bobot" ? "Bobot, by itself, wrote" : `${n.who} ${n.text && n.status === "doing" ? "wrote" : DID[n.status] ?? "wrote"}` })),
     ...w.talk.map((t) => ({ mine: t.me, ts: t.ts, text: t.text, fold: false, who: t.me ? `You, in ${w.session}'s own window` : `${w.session}, in its own window` })),
   ].sort((a, b) => a.ts - b.ts);
-  // A player right under the line that names the file, the first time each is named in a message
-  const players = (line: string) => { const here = w.sounds.filter((c) => c.said && line.includes(c.said)); return here.length ? <div className="my-1 border border-border bg-card px-3">{here.map((c) => <Player key={c.id} task={w.task} clip={c} />)}</div> : null; };
+  // Each clip sits with the message that first speaks of it, so its place says when it was made
+  const loose = w.sounds.filter((c) => !said.some((s) => !s.mine && s.ts === c.at));
   const told = w.status === "todo" && w.news[w.news.length - 1]?.who === "you";
   return (
     <>
@@ -44,11 +44,11 @@ export function WorkPage({ task }: { task: string }) {
           <ul className="mt-1">{w.issues.map((i) => <li key={i.key}><a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={`#/jira/${i.key}`}>{i.title}</a></li>)}</ul>
         </AlertDescription></Alert>
       )}
-      <Sounds clips={w.sounds} task={w.task} who={w.session} />
       <ol className="flex flex-col gap-3">
         <Said who="Asked" ts={w.given} text={w.asked || w.title} fold />
-        {said.map((s) => <Said key={`${s.ts}${s.who}`} {...s} after={s.mine ? undefined : players} />)}
+        {said.map((s) => <Said key={`${s.ts}${s.who}`} {...s} task={w.task} clips={s.mine ? [] : w.sounds.filter((c) => c.at === s.ts)} />)}
       </ol>
+      {loose.length > 0 && <div className="text-sm"><span className="font-medium">Sound from this work</span><ClipRows task={w.task} clips={loose} /></div>}
       <Commands task={w.task} who={w.session || "The agent"} offers={w.commands} ran={w.ran} changed={reload} />
       <SayBox task={w.task} who={w.session} there={!!w.agent} sent={reload} other={() => setOther(true)}
         hint={w.status === "blocked" ? "Give what it needs, or tell it what to do instead" : "Ask how it goes, or change what it should do"} />
@@ -57,13 +57,14 @@ export function WorkPage({ task }: { task: string }) {
   );
 }
 
-function Said({ who, ts, text, mine, fold, after }: { who: string; ts: number; text: string; mine?: boolean; fold?: boolean; after?: (line: string) => React.ReactNode }) {
+function Said({ who, ts, text, mine, fold, task, clips = [] }: { who: string; ts: number; text: string; mine?: boolean; fold?: boolean; task?: number; clips?: Clip[] }) {
   const [all, setAll] = useState(!fold);
   return (
     <li className={`border-l-2 py-1 pl-4 ${mine ? "border-primary" : "border-border"}`}>
       <div className="text-sm"><span className="font-medium">{who}</span> <span className="text-xs text-muted-foreground">{when(ts)}</span></div>
-      {text && <div className={`mt-1 text-sm break-words text-text-2 ${all ? "" : "max-h-16 overflow-hidden"}`}><RichText text={text} after={all ? after : undefined} /></div>}
+      {text && <div className={`mt-1 text-sm break-words text-text-2 ${all ? "" : "max-h-16 overflow-hidden"}`}><RichText text={text} /></div>}
       {fold && text.length > 240 && <button type="button" className="text-sm text-primary-text hover:underline" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}
+      {task !== undefined && <ClipRows task={task} clips={clips} />}
     </li>
   );
 }

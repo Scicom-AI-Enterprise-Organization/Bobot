@@ -3,7 +3,8 @@ import { FastForward, Pause, Play, Rewind, Volume2 } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { file, size } from "../api";
 
-export type Clip = { id: string; name: string; said: string; where: string; size: number; seconds: number | null; kind: string; task?: number; session?: string };
+export type Clip = { id: string; name: string; said: string; where: string; size: number; seconds: number | null; kind: string; at: number | null; made: number; task?: number; session?: string };
+const made = (t: number) => `made ${new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
 type Loaded = { url: string; shape: string | null; seconds: number };
 const AT_ONCE = 12_000_000; // bigger files are loaded when asked for
 const BARS = 700, STEP = 2;
@@ -77,7 +78,7 @@ export function Player({ task, clip }: { task: number; clip: Clip }) {
   return (
     <div className="flex flex-col gap-2 py-3 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-3"><span className="font-medium break-all text-foreground">{clip.name}</span>
-        <span className="text-xs text-muted-foreground">{[size(clip.size), clip.where].join(" · ")}</span></div>
+        <span className="text-xs text-muted-foreground">{[made(clip.made), size(clip.size), clip.where].join(" · ")}</span></div>
       {error ? <span role="alert" className="text-bad-text">{error}</span>
         : !asked ? <div><Button size="sm" variant="outline" onClick={() => setAsked(true)}><Volume2 />Load to play</Button></div>
         : !got ? <span className="text-muted-foreground" role="status">Loading…</span>
@@ -105,8 +106,25 @@ export function Player({ task, clip }: { task: number; clip: Clip }) {
   );
 }
 
-/** Every clip an agent made for the person, in the order it named them. */
-export function Sounds({ clips, task, who }: { clips: Clip[]; task?: number; who?: string }) {
+/** The clips of one message, each a line that opens into its player: the sound sits where the agent spoke of it, with the time it was made. */
+export function ClipRows({ clips, task }: { clips: Clip[]; task: number }) {
+  const [open, setOpen] = useState<string[]>([]);
+  if (!clips.length) return null;
+  return (
+    <ul className="mt-2 flex flex-col divide-y divide-border border border-border bg-card text-sm">
+      {clips.map((c) => open.includes(c.id) ? <li key={c.id} className="px-3"><Player task={task} clip={c} /></li> : (
+        <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+          <Button size="xs" variant="outline" aria-label={`Open ${c.name} to play it`} onClick={() => setOpen([...open, c.id])}><Volume2 />Listen</Button>
+          <span className="min-w-0 font-medium break-all">{c.name}</span>
+          <span className="text-xs text-muted-foreground">{[made(c.made), c.seconds ? clock(c.seconds) : "", size(c.size)].filter(Boolean).join(" · ")}</span>
+        </li>))}
+    </ul>
+  );
+}
+
+/** Every clip the agents made for the person, newest first. */
+export function Sounds({ clips: all, task, who }: { clips: Clip[]; task?: number; who?: string }) {
+  const clips = [...all].sort((a, b) => b.made - a.made);
   if (!clips.length) return null;
   const makers = [...new Set(clips.map((c) => c.session ?? who ?? "The agent"))];
   return (

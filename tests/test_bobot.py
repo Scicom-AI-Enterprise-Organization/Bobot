@@ -1601,6 +1601,15 @@ def test_sound_an_agent_names_can_be_played(home, monkeypatch):
     assert sound.one(work, got[1]["id"])["path"].endswith("takes/b.wav") and sound.one(work, "../../etc/passwd") is None
     assert sound.found({**work, "note": "", "news": work["news"]}) == []  # what the person wrote names no sound
     assert [c["name"] for c in sound.found({**work, "note": "The takes are in ~/proj/takes, have a listen"})] == ["a.wav", "b.wav"]
+    # each clip belongs to the message that names it, or that names its folder after the clip was made
+    import os
+    now = time.time()
+    os.utime(takes / "a.wav", (now - 7200, now - 7200)); os.utime(takes / "b.wav", (now - 600, now - 600))
+    talk = [{"me": False, "ts": now - 7000, "text": "First takes are in ~/proj/takes"}, {"me": True, "ts": now - 3000, "text": "again"}, {"me": False, "ts": now - 500, "text": "CLIPS, in ~/proj/takes/\nb.wav"}]
+    got = sound.found({**work, "note": "", "news": [], "talk": talk})
+    assert [(c["name"], c["at"], c["said"]) for c in got] == [("a.wav", now - 7000, ""), ("b.wav", now - 500, "b.wav")] and got[1]["made"] == now - 600
+    got = sound.found({**work, "note": "", "news": [], "talk": talk[:2]})
+    assert [(c["name"], c["at"]) for c in got] == [("a.wav", now - 7000), ("b.wav", now - 7000)]  # made after the only message that names the folder: still shown, with that one
 
 
 def test_an_idea_is_talked_through_and_started_by_a_click(desk, home, monkeypatch):
