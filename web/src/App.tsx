@@ -1,9 +1,9 @@
 import {
-  AppShell, Badge, Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, Sidebar, SidebarItem, SidebarSection, TopBar, TopBarTools,
+  AppShell, Badge, EmptyState, Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, Sidebar, SidebarItem, SidebarSection, TopBar, TopBarTools,
 } from "@aies-application/scicom-design-system/components";
-import { Activity, BookOpen, Bot, LayoutDashboard, MessageSquareReply, PenLine, Settings as Gear, SquareKanban, Users } from "lucide-react";
+import { Activity, BookOpen, Bot, KeyRound, LayoutDashboard, MessageSquareReply, PenLine, Settings as Gear, SquareKanban, Users } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Overview, useApi } from "./api";
+import { NO_KEY, type Overview, useApi } from "./api";
 import { ActivityPage } from "./pages/ActivityPage";
 import { AgentsPage } from "./pages/AgentsPage";
 import { JiraPage } from "./pages/JiraPage";
@@ -41,6 +41,13 @@ export function App() {
   useEffect(() => { document.title = `${PAGES[at].label} · Bobot`; }, [at]);
   const waiting = (data?.drafts.waiting ?? 0) + (data?.drafts.failed ?? 0) + (data?.drafts.unsure ?? 0);
   const Page = PAGES[at].page;
+  if (error === NO_KEY) return (
+    <main className="grid min-h-dvh place-items-center p-6">
+      <EmptyState icon={<KeyRound />} title={NO_KEY}>
+        Run “bobot open” in a terminal. If that opens another browser or Chrome profile, run “bobot open --print” and paste the link here.
+      </EmptyState>
+    </main>
+  );
   return (
     <AppShell
       className="h-dvh"

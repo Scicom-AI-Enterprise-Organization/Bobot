@@ -214,11 +214,11 @@ def test_the_key_goes_only_to_this_bobot(home, monkeypatch):
 
     from bobot import cli, settings
     opened = []
-    monkeypatch.setattr(cli.webbrowser, "open", lambda url: opened.append(url) or True)
+    show = opened.append
     monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout: io.BytesIO(b'{"proof": "made up"}'))
-    assert not cli.open_dashboard(1) and not opened
+    assert not cli.open_dashboard(1, show=show) and not opened
     monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout: io.BytesIO(json.dumps({"proof": settings.proof(url.split("=")[1])}).encode()))
-    assert cli.open_dashboard(1) and opened == [f"http://127.0.0.1:1/#key={settings.key()}"]
+    assert cli.open_dashboard(1, show=show) and opened == [f"http://127.0.0.1:1/#key={settings.key()}"]
 
 
 def test_batches_undo_together_and_free_the_lock(home):

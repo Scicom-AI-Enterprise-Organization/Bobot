@@ -82,7 +82,7 @@ flowchart LR
 | `bobot run first` | The first read. Also `local`, `teams`, `jira`, `poll`, `style` |
 | `bobot connect jira` | Connects Jira |
 | `bobot set engine codex` | Changes a setting, such as `model sonnet`. `bobot settings` lists them |
-| `bobot open` | Opens the dashboard of a Bobot that is already running |
+| `bobot open` | Opens the dashboard of a Bobot that is already running. With `--print` it gives you the link, for another browser or Chrome profile |
 | `bobot service on` | Starts Bobot when you log in |
 | `bobot doctor` | Checks what Bobot needs |
 

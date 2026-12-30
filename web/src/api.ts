@@ -26,11 +26,16 @@ export type Agent = { name: string; num: number; agent: string; status: string; 
 export type Handover = { id: number; session: string; title: string; status: string; result: string; created: number };
 
 // `bobot open` puts the key after the #, which browsers never send. Kept for this address only.
-const given = /^#key=([\w-]+)$/.exec(location.hash)?.[1];
-if (given) {
+const takeKey = () => {
+  const given = /^#key=([\w-]+)$/.exec(location.hash)?.[1];
+  if (!given) return false;
   localStorage.setItem("bobot", given);
   history.replaceState(null, "", "#/");
-}
+  return true;
+};
+takeKey();
+addEventListener("hashchange", () => { if (takeKey()) location.reload(); });
+export const NO_KEY = "This browser does not have the key yet";
 const KEY = localStorage.getItem("bobot") ?? "";
 
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
@@ -40,6 +45,7 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const out = await r.json().catch(() => ({ detail: "Bobot did not answer" }));
+  if (r.status === 401) throw new Error(NO_KEY);
   if (!r.ok) throw new Error(typeof out.detail === "string" ? out.detail : "That did not work");
   return out as T;
 }

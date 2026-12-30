@@ -29,7 +29,7 @@ def serve(port: int, open_page: bool):
     uvicorn.run("bobot.server:app", host="127.0.0.1", port=port, log_level="warning")
 
 
-def open_dashboard(port: int, wait: float = 0) -> bool:
+def open_dashboard(port: int, wait: float = 0, show=webbrowser.open) -> bool:
     """Hand the key to the browser, but only once the server on this port has shown that it is this Bobot."""
     import hmac
     import secrets
@@ -42,7 +42,8 @@ def open_dashboard(port: int, wait: float = 0) -> bool:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/hello?nonce={nonce}", timeout=3) as r:
                 if hmac.compare_digest(str(json.load(r).get("proof")), settings.proof(nonce)):
-                    return webbrowser.open(f"http://127.0.0.1:{port}/#key={settings.key()}")
+                    show(f"http://127.0.0.1:{port}/#key={settings.key()}")
+                    return True
         except (OSError, ValueError, AttributeError):
             pass
         if time.time() >= until:
@@ -140,7 +141,8 @@ def main():
     c.add_argument("key")
     c.add_argument("value")
     sub.add_parser("settings", help="show the settings")
-    sub.add_parser("open", help="open the dashboard of a Bobot that is already running")
+    o = sub.add_parser("open", help="open the dashboard of a Bobot that is already running")
+    o.add_argument("--print", action="store_true", dest="show", help="print the link, to paste into another browser or Chrome profile. Keep it to yourself")
     sub.add_parser("doctor", help="check what Bobot needs")
     a = p.parse_args()
     if a.cmd == "run":
@@ -164,7 +166,7 @@ def main():
     elif a.cmd == "settings":
         print(json.dumps(settings.load(), indent=2))
     elif a.cmd == "open":
-        if not open_dashboard(PORT):
+        if not open_dashboard(PORT, show=print if a.show else webbrowser.open):
             sys.exit("Bobot is not running. Start it with: bobot")
     elif a.cmd == "doctor":
         doctor()
