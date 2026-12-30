@@ -48,6 +48,15 @@ export function cells(i: Issue): Cell[] {
   return [agent, fix, pull, checks, lives, reply];
 }
 
+/** The six steps of one issue on one line, each a link to the thing itself: the proof at a glance. */
+export function StepLine({ i }: { i: Issue }) {
+  return <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">{cells(i).map((c, n) => (
+    <div key={STEPS[n]} className="flex items-center gap-2"><dt className="text-muted-foreground">{STEPS[n]}</dt>
+      <dd>{"none" in c ? <span className="text-muted-foreground" title={c.none}><span aria-hidden>–</span><span className="sr-only">{c.none}</span></span>
+        : c.href ? <a href={c.href} title={c.title} {...(c.out ? { target: "_blank", rel: "noreferrer" } : {})}><Badge variant={c.tone} dot>{c.label}</Badge></a>
+        : <span title={c.title}><Badge variant={c.tone} dot>{c.label}</Badge></span>}</dd></div>))}</dl>;
+}
+
 export const StepHeads = () => <>{STEPS.map((s) => <TableHead key={s}>{s}</TableHead>)}</>;
 
 export function StepCells({ i }: { i: Issue }) {

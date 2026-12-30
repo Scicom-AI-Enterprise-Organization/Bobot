@@ -1432,6 +1432,24 @@ def test_a_finished_result_is_checked_before_a_reply_is_written(desk, monkeypatc
     assert st.one("SELECT rounds,complete,person FROM verdicts") == {"rounds": 1, "complete": 1, "person": "Review and merge the pull request."}
     st.run("UPDATE work SET ended=ended-3600, note='changed again'")
     assert answers.due()  # a check that never comes does not hold a reply back for ever
+    # posting by itself: only when the person turned it on, the result is complete, and nothing is left for them
+    from bobot.ingest import jira
+    posted = []
+    monkeypatch.setattr(jira, "connected", lambda: True)
+    monkeypatch.setattr(jira, "comment", lambda key, text: posted.append((key, text)) or f"https://a.atlassian.net/browse/{key}?focusedCommentId=9")
+    st.run("UPDATE work SET note='Pushed, pull request https://github.com/a/b/pull/5', ended=?", time.time() - 1000)
+    answers.save("OPS-7", "fixed, see the pull request", "Fixed")
+    st.run("UPDATE answers SET updated=?", time.time() - 700)
+    issue = lambda: next(i for i in answers.issues() if i["key"] == "OPS-7")
+    assert pilot.posts() == 0 and "something is left for you" in pilot.sure(issue())  # not turned on, and the pull request waits for the person
+    settings.save({"jira_post_auto": True})
+    assert pilot.posts() == 0 and not posted
+    st.run("UPDATE verdicts SET person=''")
+    st.run("UPDATE answers SET updated=?", time.time() - 60)
+    assert pilot.sure(issue()) == "" and pilot.posts() == 0  # written a minute ago: the person can still change it
+    st.run("UPDATE answers SET updated=?", time.time() - 700)
+    assert pilot.posts() == 1 and posted == [("OPS-7", "fixed, see the pull request")] and pilot.posts() == 0
+    assert st.value("SELECT status FROM answers WHERE key='OPS-7'") == "posted" and st.value("SELECT link FROM feed WHERE kind='auto-posted'").endswith("focusedCommentId=9")
 
 
 def test_what_waits_for_the_person_is_one_list(desk, monkeypatch):

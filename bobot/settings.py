@@ -48,6 +48,7 @@ DEFAULTS = {
     "jira_until": "",  # until this day
     "jira_auto": False,  # give those issues to coding agents without asking
     "jira_auto_at_once": 3,
+    "jira_post_auto": False,  # post a reply by itself once the work was checked as complete and nothing is left for the person
     "jira_move_started": False,  # an issue that is still to do goes to its in-progress status when an agent starts on it
     "jira_move_live": "",        # the status an issue goes to once its fix is live and the reply about it is posted. Empty: never
     "agents_enabled": True,

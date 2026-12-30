@@ -8,7 +8,7 @@ type Plan = { ready: boolean; title: string; brief: string; session: string; fol
 type Message = { id: number; ts: number; who: "you" | "bobot"; text: string; plan: Plan | null; task: number | null; told: string };
 type Has = { task: number; session: string; status: string; there: boolean };
 type Chat = { messages: Message[]; busy: boolean; agents: { name: string; status: string; folder: string }[]; free: Record<string, boolean> };
-const NEW = "a new agent";
+const NEW = "a new agent", LAST = 2;
 const STARTS = ["What is still open on this issue?", "I have an idea to build. Help me shape it into work for an agent.", "Which agent should take this, or does it need a new one?"];
 
 /** Talk an issue through with Bobot. What is meant for the agent that has the issue, Bobot passes on. When a new idea is clear, Bobot writes the work down, and the person's click starts it. */
@@ -16,6 +16,7 @@ export function Talk({ id, changed, agent, url, other }: { id: string; changed: 
   const { data, reload } = useApi<Chat>(`/jira/issue/${id}/chat`, 4000);
   const [text, setText] = useUnsent(`talk-${id}`);
   const [busy, setBusy] = useState(false);
+  const [whole, setWhole] = useState(false);
   const send = async (words = text) => {
     setBusy(true);
     if (await act(api(`/jira/issue/${id}/chat`, "POST", { text: words }))) { setText(""); await reload(); }
@@ -43,7 +44,8 @@ export function Talk({ id, changed, agent, url, other }: { id: string; changed: 
             <a className="text-primary-text hover:underline" href={`#/agents/${agent.task}`}>See what it wrote, card #{agent.task}</a></span>
           {!agent.there && other && <Button size="sm" variant="outline" onClick={other}>Give it to another agent</Button>}</p>}
         {all.length > 0 && <ol className="flex flex-col gap-3" aria-live="polite">
-          {all.map((m) => (
+          {all.length > LAST && <li><button type="button" className="cursor-pointer text-sm text-primary-text hover:underline" onClick={() => setWhole(!whole)}>{whole ? "Show only the newest" : `Show ${all.length - LAST} earlier ${all.length - LAST === 1 ? "message" : "messages"}`}</button></li>}
+          {(whole ? all : all.slice(-LAST)).map((m) => (
             <li key={m.id} className={`border-l-2 py-1 pl-4 text-sm ${m.who === "you" ? "border-primary" : "border-border"}`}>
               <div><span className="font-medium">{m.who === "you" ? "You" : "Bobot"}</span> <span className="text-xs text-muted-foreground">{ago(m.ts)}</span></div>
               <div className="mt-1 break-words text-text-2">{m.who === "you" ? <span className="whitespace-pre-wrap">{m.text}</span> : <RichText text={m.text} />}

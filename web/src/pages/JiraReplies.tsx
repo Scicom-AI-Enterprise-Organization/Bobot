@@ -28,7 +28,7 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <span>Nothing is posted until you press Post. New replies are written when an agent finishes or someone mentions you.</span>
         <Button className="ml-auto" size="sm" variant="outline" disabled={busy || !overview?.settings.jira_from} onClick={async () => { await act(api("/run/answers", "POST")); changed(); }}>{busy ? "Writing…" : "Draft missing replies"}</Button>
-        {ready.length > 1 && <Button size="sm" onClick={() => setAll(ready.map((a) => ({ key: a.key, title: a.title, updated: a.updated, text: unsent(`jira-${a.key}`) ?? a.text, working: ["todo", "doing"].includes(a.work?.status ?? "") })))}>Post all {ready.length}</Button>}
+        {ready.length > 1 && <Button size="sm" onClick={() => setAll(ready.map((a) => ({ key: a.key, title: a.title, updated: a.updated, text: changedText(unsent(`jira-${a.key}`), unsent(`jira-${a.key}-at`), a.updated) ?? a.text, working: ["todo", "doing"].includes(a.work?.status ?? "") })))}>Post all {ready.length}</Button>}
       </div>
       {all && <PostAll list={all} connected={data.connected} changed={changed} onClose={() => setAll(null)} />}
       {waiting.length === 0 && <EmptyState icon={<Inbox />} title="No replies waiting">{overview?.settings.jira_from ? "Everything in these dates is answered." : "Choose a from date first."}</EmptyState>}
@@ -73,7 +73,7 @@ function PostAll({ list, connected, changed, onClose }: { list: Ready[]; connect
       setWas((w) => ({ ...w, [r.key]: "" }));
       try {
         await api(`/jira/answers/${r.key}/post`, "POST", { text: r.text, updated: r.updated });
-        forget(`jira-${r.key}`);
+        forget(`jira-${r.key}`); forget(`jira-${r.key}-at`);
         setWas((w) => ({ ...w, [r.key]: "ok" }));
       } catch (e) {
         setWas((w) => ({ ...w, [r.key]: (e as Error).message }));
@@ -110,11 +110,17 @@ function PostAll({ list, connected, changed, onClose }: { list: Ready[]; connect
   );
 }
 
+/** What the person changed in a reply. It counts while it belongs to the reply that is shown: not once Bobot has written a newer one, and not an emptied box left from before. */
+const changedText = (kept: string | null, at: string | null, updated: number) => (kept !== null && (at === String(updated) || (at === null && kept.trim() !== "")) ? kept : null);
+
 export function AnswerCard({ a, connected, busy, changed, title }: { a: Answer; connected: boolean; busy: boolean; changed: () => void; title?: string }) {
-  const [text, setText] = useEdit(`jira-${a.key}`);
+  const [kept, keep] = useEdit(`jira-${a.key}`);
+  const [at, setAt] = useEdit(`jira-${a.key}-at`);
   const [posting, setPosting] = useState(false);
   const [copied, setCopied] = useState(false);
-  const shown = text ?? a.text;
+  const text = changedText(kept, at, a.updated), shown = text ?? a.text;
+  const older = kept !== null && text === null && kept.trim() !== "" && kept !== a.text; // the person changed a reply that Bobot has rewritten since
+  const setText = (t: string | null) => { keep(t); setAt(t === null ? null : String(a.updated)); };
   const done = async (what: "posted" | "skipped") => { if (await act(api(`/jira/answers/${a.key}/${what}`, "POST", { text: shown }))) setText(null); changed(); };
   const post = async () => {
     setPosting(true);
@@ -134,6 +140,7 @@ export function AnswerCard({ a, connected, busy, changed, title }: { a: Answer; 
         <div className="flex flex-col gap-1.5">
           {a.fixes && <p className="border-l-2 border-primary pl-4 text-sm">Corrects <a className="text-primary-text hover:underline" href={a.fixes} target="_blank" rel="noreferrer">your comment in Jira</a>: “{a.was}” Post changes that comment, it adds no new one.</p>}
           <Label htmlFor={`answer-${a.key}`}>Reply</Label>
+          {older && <p className="text-sm text-text-2">Bobot wrote this again after you changed the one before. <button type="button" className="cursor-pointer text-primary-text hover:underline" onClick={() => setText(kept)}>Use my text instead</button></p>}
           <Textarea id={`answer-${a.key}`} value={shown} rows={Math.min(10, Math.max(2, shown.split("\n").length + Math.floor(shown.length / 110)))} readOnly={a.status === "posting"} onChange={(e) => setText(e.target.value)} />
         </div>
         {(a.status === "failed" || a.status === "unsure") && (

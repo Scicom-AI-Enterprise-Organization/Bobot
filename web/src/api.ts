@@ -87,16 +87,28 @@ export function useApi<T>(path: string | null, every = 0) {
 
 /** The open tab of a page, kept in the address (#/replies/sent), so a link, a reload and Back keep it. The first one is the default. */
 export function useTab<T extends string>(tabs: readonly T[]): [T, (tab: string) => void] {
-  const [page] = useState(() => location.hash.split("/")[1]);
+  const [page] = useState(() => location.hash.split("/")[1] || "overview");
   const names = useRef(tabs);
   const read = () => { const t = location.hash.split("/")[2] as T; return names.current.includes(t) ? t : names.current[0]; };
   const [tab, setTab] = useState(read);
   useEffect(() => { // once: a listener that is replaced while the address changes misses that change
-    const go = () => { if (location.hash.split("/")[1] === page) setTab(read()); };
+    const go = () => { if ((location.hash.split("/")[1] || "overview") === page) setTab(read()); };
     addEventListener("hashchange", go);
     return () => removeEventListener("hashchange", go);
   }, [page]);
   return [tab, (t) => { location.hash = t === tabs[0] ? `#/${page}` : `#/${page}/${t}`; }];
+}
+
+/** The open tab of one thing on a page, the third part of the address (#/jira/OPS-7/history). The first one is the default. */
+export function useSubTab<T extends string>(tabs: readonly T[]): [T, (tab: string) => void] {
+  const read = () => { const t = location.hash.split("/")[3] as T; return tabs.includes(t) ? t : tabs[0]; };
+  const [tab, setTab] = useState(read);
+  useEffect(() => {
+    const go = () => setTab(read());
+    addEventListener("hashchange", go);
+    return () => removeEventListener("hashchange", go);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return [tab, (t) => { location.hash = location.hash.split("/").slice(0, 3).join("/") + (t === tabs[0] ? "" : `/${t}`); }];
 }
 
 /** Text that is not sent yet. It is kept on this computer until it is, so leaving the page does not lose it. */

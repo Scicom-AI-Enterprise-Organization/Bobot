@@ -13,6 +13,7 @@ from .ingest import jira
 from .learn import TEXT, obj
 
 MOST = 4          # messages Bobot sends one agent about one card by itself. After that it is the person's turn
+GRACE = 10 * 60   # a reply Bobot may post by itself waits this long first, so the person can still change it or put it aside
 QUIET = 20 * 60   # an idle agent whose card has been open and quiet for this long gets a reminder
 VERDICT = obj(complete={"type": "boolean"}, missing=TEXT, person=TEXT)
 JUDGE = """You check a coding agent's finished work for the person it works for, before they are told it is done.
@@ -47,6 +48,7 @@ def look():
     if on():
         react()
         changed()
+    posts()
     moves()
 
 
@@ -163,6 +165,50 @@ def go(key: str, path: list[str]) -> str:
         jira.move(key, step["id"])
         at = status
     return at
+
+
+def sure(i: dict) -> str:
+    """Why Bobot may not post this issue's reply by itself. Empty when it may: the agent finished, Bobot read the result against the
+    person's rules and found it complete with nothing left for the person, and the reply knows everything that happened since."""
+    a, w = i["answer"], i["work"] or {}
+    if not a or a["status"] != "waiting" or not a["text"].strip():
+        return "no reply waits"
+    if a["fixes"]:
+        return "it changes a comment you posted yourself"
+    if w.get("status") != "done" or not w.get("task"):
+        return "no agent has finished it"
+    v = store.state().one("SELECT mark,complete,person FROM verdicts WHERE task=?", w["task"])
+    if not v or v["mark"] != facts.mark(w.get("note")):
+        return "Bobot has not checked the result"
+    if not v["complete"]:
+        return "the result is not complete"
+    if (v["person"] or "").strip():
+        return f"something is left for you: {v['person'].strip()}"
+    if answers._news(i):
+        return "something happened that the reply does not say yet"
+    return ""
+
+
+def posts() -> int:
+    """Post the replies that are sure, when the person asked for that in Settings. A reply waits ten minutes first, each one is tried once,
+    and what was posted shows on the issue and in the last day's list."""
+    cfg, n = settings.load(), 0
+    if not (cfg["autopilot"] and cfg["jira_post_auto"]) or not jira.connected():
+        return 0
+    for i in answers.issues():
+        a, key = i["answer"], i["key"]
+        if n >= 3 or not a or time.time() - a["updated"] < GRACE or sure(i):
+            continue
+        mark = f"posted:{key}:{a['updated']}"
+        if _marked(mark):
+            continue
+        try:
+            out = answers.post(key, a["text"], a["updated"])
+            facts.note(key, "auto-posted", "Bobot posted your reply in Jira by itself: the work was checked as complete and nothing was left for you", out["url"], i["work"]["task"], mark)
+            n += 1
+        except Exception as e:
+            facts.note(key, "auto-posted", f"Bobot could not post the reply by itself: {str(e)[:200]}", mark_=mark)
+    return n
 
 
 def moves():

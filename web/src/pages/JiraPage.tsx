@@ -34,7 +34,8 @@ export function JiraPage(p: PageProps) {
 function Issues({ overview, refresh, connecting }: PageProps & { connecting: boolean }) {
   const { data } = useApi<Issue[]>("/jira", 15000);
   const [status, setStatus] = useState<string[]>([]);
-  const [view, setView] = useTab(["mine", "waiting", "all", "replies"]);
+  const [view, setView] = useTab(["mine", "waiting", "all", "replies", "charts"]);
+  const list = view !== "replies" && view !== "charts";
   const [give, setGive] = useState<Issue[]>([]);
   const from = String(overview?.settings.jira_from ?? ""), until = String(overview?.settings.jira_until ?? "");
   const range = async (change: { jira_from?: string; jira_until?: string }) => { await act(api("/settings", "PUT", change)); void refresh(); };
@@ -69,38 +70,36 @@ function Issues({ overview, refresh, connecting }: PageProps & { connecting: boo
         <EmptyState icon={<SquareKanban />} title="No issues yet" action={read}>Connect Jira once, then read your issues.</EmptyState>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="flex flex-col gap-1.5"><Label htmlFor="jira-from">Raised from</Label><Input id="jira-from" type="date" className="w-44" value={from} max={until || undefined} onChange={(e) => range({ jira_from: e.target.value })} /></div>
-            <div className="flex flex-col gap-1.5"><Label htmlFor="jira-until">Until</Label><Input id="jira-until" type="date" className="w-44" value={until} min={from || undefined} onChange={(e) => range({ jira_until: e.target.value })} /></div>
-            {(from || until) && <Button variant="ghost" onClick={() => range({ jira_from: "", jira_until: "" })}>Any date</Button>}
-            {work.length > 1 && <Button className="ml-auto" onClick={() => setGive(work)}>{work.length === MOST ? `Hand over the newest ${MOST}` : `Hand over these ${work.length}`}</Button>}
-          </div>
-          {view !== "replies" && <><section aria-label="Automatic" className="flex flex-col gap-3 border border-border bg-card p-5">
-            <div className="flex flex-wrap items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <h2 className="flex items-center gap-2 font-semibold">Solve my issues by itself <Badge variant={auto ? "good" : "default"} dot>{auto ? "On" : "Off"}</Badge></h2>
-                <p className="mt-1 text-sm text-text-2">{state}</p>
-                {auto && looking && <p className="mt-1 text-sm" role="status"><Badge variant="info" dot>{looking.detail || "Looking at your issues"}</Badge></p>}
-                {auto && !looking && looked && <p className="mt-1 text-sm text-muted-foreground">Last look {ago(looked.ended)}: {runDetail(looked)}</p>}
-              </div>
-              {auto ? <Button variant="outline" disabled={turning} onClick={() => void turn(false)}>Stop</Button> : <Button disabled={!from || turning} onClick={() => setAsking(true)}><Play />{turning ? "Starting…" : "Start"}</Button>}
+          <section aria-label="Which issues, and automatic" className="flex flex-col gap-2 border border-border bg-card px-4 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Label htmlFor="jira-from">Raised from</Label><Input id="jira-from" type="date" className="h-8 w-40" value={from} max={until || undefined} onChange={(e) => range({ jira_from: e.target.value })} />
+              <Label htmlFor="jira-until">until</Label><Input id="jira-until" type="date" className="h-8 w-40" value={until} min={from || undefined} onChange={(e) => range({ jira_until: e.target.value })} />
+              {(from || until) && <Button size="sm" variant="ghost" onClick={() => range({ jira_from: "", jira_until: "" })}>Any date</Button>}
+              <span className="ml-auto flex flex-wrap items-center gap-2">
+                {work.length > 1 && list && <Button size="sm" variant="outline" onClick={() => setGive(work)}>{work.length === MOST ? `Hand over the newest ${MOST}` : `Hand over these ${work.length}`}</Button>}
+                <span className="font-medium">Solve my issues by itself</span><Badge variant={auto ? "good" : "default"} dot>{auto ? "On" : "Off"}</Badge>
+                {auto ? <Button size="sm" variant="outline" disabled={turning} onClick={() => void turn(false)}>Stop</Button> : <Button size="sm" disabled={!from || turning} onClick={() => setAsking(true)}><Play />{turning ? "Starting…" : "Start"}</Button>}
+              </span>
             </div>
-            <ol className="flex list-decimal flex-col gap-x-8 gap-y-1 pl-5 text-sm text-muted-foreground lg:flex-row lg:flex-wrap">
-              <li>Bobot reads your new issues</li><li>An agent fixes each one on its own branch and tests it</li><li>Bobot reads the result against your rules, and sends it back when something is missing</li><li>What needs a decision comes to you</li><li>Bobot writes the Jira reply with the proof, and you press Post</li>
-            </ol>
-            {link && !link.connected && <p className="text-sm"><Badge variant="warn" dot>New issues do not come in</Badge> <a className="text-primary-text hover:underline" href="#/jira/connect">Connect Jira with your token</a> so Bobot can read them.</p>}
+            <details>
+              <summary className="cursor-pointer text-text-2">{state}{auto && looking ? ` ${looking.detail || "Looking at your issues"}…` : auto && looked ? ` Last look ${ago(looked.ended)}: ${runDetail(looked)}` : ""} <span className="text-primary-text">How it works</span></summary>
+              <ol className="mt-2 flex list-decimal flex-col gap-x-8 gap-y-1 pl-5 text-muted-foreground lg:flex-row lg:flex-wrap">
+                <li>Bobot reads your new issues</li><li>An agent fixes each one on its own branch and tests it</li><li>Bobot reads the result against your rules, and sends it back when something is missing</li><li>What needs a decision comes to you</li><li>Bobot writes the Jira reply with the proof, and {overview?.settings.jira_post_auto ? "posts it when the work is complete and nothing is left for you. The others wait for your Post" : <>you press Post. <a className="text-primary-text hover:underline" href="#/settings">It can post the sure ones by itself</a></>}</li>
+              </ol>
+            </details>
+            {link && !link.connected && <p><Badge variant="warn" dot>New issues do not come in</Badge> <a className="text-primary-text hover:underline" href="#/jira/connect">Connect Jira with your token</a> so Bobot can read them.</p>}
           </section>
-          <StatStrip>{STAGES.map(([s, label, color, hint]) => <StatCell key={s} label={label} value={s === "reply" ? overview?.answers ?? 0 : views.mine.filter((i) => stage(i) === s).length} tone={color} hint={hint} pressed={only === s}
-            onClick={() => { if (s === "reply") { setOnly(null); setView("replies"); } else { setView("mine"); setStatus([]); setOnly(only === s ? null : s); } }} />)}</StatStrip>
-          <JiraNumbers issues={views.mine} /></>}
+          {list && <><StatStrip>{STAGES.map(([s, label, color, hint]) => <StatCell key={s} label={label} value={s === "reply" ? overview?.answers ?? 0 : views.mine.filter((i) => stage(i) === s).length} tone={color} hint={hint} pressed={only === s}
+            onClick={() => { if (s === "reply") { setOnly(null); setView("replies"); } else { setView("mine"); setStatus([]); setOnly(only === s ? null : s); } }} />)}</StatStrip></>}
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl aria-label="Which issues" value={view} onValueChange={(v) => { setView(v); setStatus([]); setOnly(null); }} options={[
-              { value: "mine", label: `Assigned to you (${views.mine.length})` }, { value: "waiting", label: `Mentions you (${views.waiting.length})` }, { value: "all", label: `All (${views.all.length})` }, { value: "replies", label: `Replies to post (${overview?.answers ?? 0})` }]} />
-            {view !== "replies" && <FilterChip label="Status" value={status} onChange={setStatus} options={[...new Set(inView.map((i) => i.status))].map((s) => ({ value: s, label: s, badge: tone(s), count: inView.filter((i) => i.status === s).length }))} />}
+              { value: "mine", label: `Assigned to you (${views.mine.length})` }, { value: "waiting", label: `Mentions you (${views.waiting.length})` }, { value: "all", label: `All (${views.all.length})` }, { value: "replies", label: `Replies to post (${overview?.answers ?? 0})` }, { value: "charts", label: "Charts" }]} />
+            {list && <FilterChip label="Status" value={status} onChange={setStatus} options={[...new Set(inView.map((i) => i.status))].map((s) => ({ value: s, label: s, badge: tone(s), count: inView.filter((i) => i.status === s).length }))} />}
           </div>
           {view === "replies" && <JiraReplies overview={overview} refresh={refresh} />}
-          {view !== "replies" && data && !rows.length && <p className="text-sm text-muted-foreground">{view === "waiting" ? "No comment that mentions you is waiting for an answer." : "No issues here."}</p>}
-          {view !== "replies" && <Table>
+          {view === "charts" && <><JiraNumbers issues={views.mine} /><JiraTimeline issues={views.mine} /></>}
+          {list && data && !rows.length && <p className="text-sm text-muted-foreground">{view === "waiting" ? "No comment that mentions you is waiting for an answer." : "No issues here."}</p>}
+          {list && <Table>
             <TableHeader><TableRow><TableHead>Issue</TableHead><TableHead>Summary</TableHead><TableHead>Status</TableHead><StepHeads />{view !== "mine" && <TableHead>Assignee</TableHead>}</TableRow></TableHeader>
             <TableBody>{rows.map((i) => (
               <TableRow key={i.id}>
@@ -120,7 +119,6 @@ function Issues({ overview, refresh, connecting }: PageProps & { connecting: boo
               </TableRow>
             ))}</TableBody>
           </Table>}
-          {view !== "replies" && <JiraTimeline issues={views.mine} />}
         </div>
       )}
       <ConfirmDialog tone="primary" open={asking} onOpenChange={setAsking} title={`Let agents work on ${left} ${left === 1 ? "issue" : "issues"} without asking you?`}

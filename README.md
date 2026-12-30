@@ -43,16 +43,21 @@
 
 | | |
 | --- | --- |
-| ![Jira](docs/images/jira.png) **1. Your issues.** Choose the dates, and let agents start. Each row shows the six steps of an issue, and the charts show how far they all are, how long each part takes, and every issue over time. | ![One issue](docs/images/issue.png) **2. One issue.** How far it is, what Bobot found when it checked the agent's result, the pull request and its checks, and what production runs. |
+| ![Jira](docs/images/jira.png) **1. Your issues.** Choose the dates, and let agents start. Each row shows the six steps of an issue. The charts are one click away. | ![One issue](docs/images/issue.png) **2. One issue.** The first screen shows how far it is, the six steps with their links, what Bobot found when it checked the agent's result, the talk with Bobot and the reply that waits. The code, the history, Jira's own text and the sound are tabs. |
 | ![Jira replies](docs/images/jira-replies.png) **3. The reply.** Written in your style, with the links and the numbers. Change it if you like. | ![Post all](docs/images/post-all.png) **4. Post.** One reply, or all of them after you read them in one list. Nothing goes out without that click. |
 
-![An issue whose fix is live: every step done, the status moved in Jira, and the whole story below](docs/images/issue-live.png)
+| | |
+| --- | --- |
+| ![An issue whose fix is live: every step done, and its history a page at a time](docs/images/issue-live.png) **History:** every step of a finished issue, a page at a time | ![The branch, the pull request, its checks and what production runs](docs/images/issue-code.png) **Code and deployment:** the branch, the pull request, its checks, and what production runs, asked of the running service |
+| ![How far all issues are, and how long each part takes](docs/images/jira-charts.png) **Charts:** how far all issues are, how long each part takes, and every issue over time | ![News from your issues](docs/images/news.png) **News:** what other people changed or said in Jira, each piece marked as read on its own |
 
 ![Thinking an idea through with Bobot, and the work it wrote down, ready to start a new agent](docs/images/talk.png)
 
 **An idea, and no agent for it yet?** Talk it through on the issue's page. Bobot writes the work down, and you choose who does it: a running agent, or a new one in its own folder.
 
 **5. Done.** Once the fix is live, the page shows the commit production runs and how that was checked, your posted reply, the status Bobot moved the issue to, and everything that happened on the way.
+
+**Less clicking, if you want it.** In Settings, Bobot can post a reply by itself ten minutes after writing it, but only when an agent finished the work, Bobot found the result complete against your rules, and nothing is left for you. It is off until you turn it on.
 
 ## Teams
 

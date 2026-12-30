@@ -1,16 +1,17 @@
 import {
-  Badge, Button, Card, CardContent, CardHeader, CardTitle, ChartCard, ChartLegend, Checkbox, EmptyState, PageHeader, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Badge, Button, Card, CardContent, CardHeader, CardTitle, ChartCard, ChartLegend, Checkbox, EmptyState, PageHeader, Pagination, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Tabs, TabsContent, TabsCount, TabsList, TabsTrigger,
 } from "@aies-application/scicom-design-system/components";
 import { ArrowLeft, Check, ExternalLink, Hand, Minus } from "lucide-react";
 import { useState } from "react";
-import { act, ago, api, useApi, type Work } from "../api";
+import { act, ago, api, useApi, useSubTab, type Work } from "../api";
 import type { PageProps } from "../App";
 import { HandoverSheet, State } from "./AgentsPage";
 import { type Answer, AnswerCard, Correct, WAITS } from "./JiraReplies";
 import { plainText, RichText } from "./RichText";
 import { type Clip, Sounds } from "./Sound";
 import { Talk } from "./Talk";
-import type { Branch, Verdict } from "./Steps";
+import { type Branch, type Issue, StepLine, type Verdict } from "./Steps";
 import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
 
 type Event = { ts: number; kind: string; who: string; text: string; task: number | null; link?: string };
@@ -19,46 +20,66 @@ type Full = { key: string; title: string; status: string; type: string; priority
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DAY = 86400;
 
-/** One issue: how far it is, what happened when, who worked on it, and the reply that waits. */
+/** One issue. How far it is and what waits for the person are on the first screen; the code, the history, Jira's own text and the sound are tabs. */
 export function IssuePage({ id, overview, refresh }: { id: string } & PageProps) {
   const { data: i, error, reload } = useApi<Full>(`/jira/issue/${id}`, 6000);
   const [give, setGive] = useState(false);
+  const [tab, setTab] = useSubTab(["now", "code", "history", "jira", "sound"]);
+  const { data: code } = useApi<Branch[]>(`/jira/issue/${id}/code`, 15000);
+  const { data: clips } = useApi<Clip[]>(`/jira/issue/${id}/sounds`, 60000);
   const back = <a className="inline-flex items-center gap-1 self-start text-sm text-primary-text hover:underline" href="#/jira"><ArrowLeft className="size-4" />All issues</a>;
   if (!i) return <>{back}{error ? <EmptyState title="This issue is not here" action={<Button size="sm" asChild><a href="#/jira">See your issues</a></Button>}>{error}</EmptyState> : <p className="text-sm text-muted-foreground" role="status">Opening {id}…</p>}</>;
   const changed = () => { void reload(); void refresh(); };
   const waits = i.answer && WAITS.includes(i.answer.status);
+  const posted = i.answer?.status === "posted" && i.answer.posted.includes("focusedCommentId"), alone = !i.agent?.task && !i.closed;
+  const side = posted || alone || waits;
   return (
     <>
       {back}
       <PageHeader title={i.title.slice(i.key.length + 1)} description={[i.key, i.type, i.priority && `${i.priority} priority`, i.project, `assigned to ${i.assignee || "nobody"}`].filter(Boolean).join(" · ")}
         actions={<><Button variant="outline" asChild><a href={i.url} target="_blank" rel="noreferrer">Open in Jira<ExternalLink /></a></Button><Button variant="outline" onClick={() => setGive(true)}>Hand over</Button></>} />
-      <Steps i={i} changed={changed} />
-      <Code id={i.key} />
+      <Steps i={i} code={code ?? []} changed={changed} />
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="now">Now {waits && <TabsCount>1</TabsCount>}</TabsTrigger>
+          <TabsTrigger value="code">Code and deployment</TabsTrigger>
+          <TabsTrigger value="history">History <TabsCount>{i.events.length}</TabsCount></TabsTrigger>
+          <TabsTrigger value="jira">What Jira says {i.comments.length > 0 && <TabsCount>{i.comments.length}</TabsCount>}</TabsTrigger>
+          {!!clips?.length && <TabsTrigger value="sound">Listen <TabsCount>{clips.length}</TabsCount></TabsTrigger>}
+        </TabsList>
+        <TabsContent value="now" className={`grid items-start gap-page-gap pt-4 ${side ? "xl:grid-cols-2" : ""}`}>
       <Talk id={i.key} changed={changed} agent={i.agent?.task ? { task: i.agent.task, session: i.agent.session, status: i.agent.status, there: !!i.agent.there } : undefined} url={i.url} other={() => setGive(true)} />
-      {i.answer?.status === "posted" && i.answer.posted.includes("focusedCommentId") && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1 break-words"><span className="font-medium">Your reply in Jira:</span> {i.answer.text}</span><Correct id={i.key} changed={changed} /></div>}
-      {!i.agent?.task && !i.closed && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1">{i.agent?.why || "No agent has this issue yet."}</span><Button onClick={() => setGive(true)}>Give it to an agent</Button></div>}
+      {side && <div className="flex flex-col gap-page-gap">
+      {posted && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1 break-words"><span className="font-medium">Your reply in Jira:</span> {i.answer?.text}</span><Correct id={i.key} changed={changed} /></div>}
+      {alone && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1">{i.agent?.why || "No agent has this issue yet."}</span><Button onClick={() => setGive(true)}>Give it to an agent</Button></div>}
       {waits && <AnswerCard a={i.answer!} connected={i.connected} busy={!!overview?.active.includes("answers")} changed={changed} title="The reply that waits for you" />}
       {waits && !i.connected && <p className="text-sm text-muted-foreground">To post from here, <a className="text-primary-text hover:underline" href="#/jira/connect">connect Jira once</a>.</p>}
+      </div>}
+        </TabsContent>
+        <TabsContent value="code" className="pt-4"><Code data={code} /></TabsContent>
+        <TabsContent value="history" className="flex flex-col gap-page-gap pt-4">
       <Chart i={i} />
-      <div className="grid items-start gap-page-gap lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>What happened</CardTitle></CardHeader>
-          <CardContent><ol className="flex flex-col">{[...i.events].reverse().map((e, n) => <Happened key={`${e.ts}${e.kind}${n}`} link={e.kind === "posted" ? i.answer?.posted || i.url : e.link || undefined} e={e} last={n === i.events.length - 1} />)}</ol></CardContent>
+          <CardContent><HappenedList events={i.events} posted={i.answer?.posted || i.url} /></CardContent>
         </Card>
+        </TabsContent>
+        <TabsContent value="jira" className="pt-4">
         <Card>
           <CardHeader><CardTitle>What Jira says</CardTitle><p className="text-xs text-muted-foreground">{i.read.why ? `Could not read Jira: ${i.read.why}` : i.read.at ? `Read from Jira ${ago(i.read.at)}` : i.connected ? "Reading Jira…" : "Jira is not connected"}</p></CardHeader>
           <CardContent className="flex flex-col gap-4 text-sm">
             <div className="break-words"><RichText text={i.about || "No description."} /></div>
             {i.comments.length > 0 && (
-              <details><summary className="cursor-pointer font-medium">{i.comments.length === 1 ? "1 comment" : `${i.comments.length} comments`}</summary>
+              <details open><summary className="cursor-pointer font-medium">{i.comments.length === 1 ? "1 comment" : `${i.comments.length} comments`}</summary>
                 <ol className="mt-3 flex flex-col gap-3">{i.comments.map((c, n) => (
                   <li key={n} className="border-l-2 border-border pl-4"><span className="font-medium">{c.who}</span> {c.at && <span className="text-xs text-muted-foreground">{when(new Date(c.at.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")).getTime() / 1000)}</span>}
                     <div className="break-words text-text-2"><RichText text={c.text} /></div></li>))}</ol></details>
             )}
           </CardContent>
         </Card>
-      </div>
-      <IssueSounds id={i.key} />
+        </TabsContent>
+        <TabsContent value="sound" className="pt-4"><Sounds clips={clips ?? []} /></TabsContent>
+      </Tabs>
       {give && <HandoverSheet onClose={() => setGive(false)} title={i.title} note={`Jira issue ${i.key}: ${i.url}`} />}
     </>
   );
@@ -82,12 +103,6 @@ function steps(i: Full): Step[] {
 }
 const DOT = { done: "border-good-fill bg-good-fill text-white", now: "border-primary bg-primary text-white", you: "border-warn-fill bg-warn-fill text-white", later: "border-border bg-card", skip: "border-border bg-muted text-muted-foreground" };
 const SAID = { done: "done", now: "now", you: "needs you", later: "not yet", skip: "skipped" };
-
-/** The clips the agents of this issue made for the person. */
-function IssueSounds({ id }: { id: string }) {
-  const { data } = useApi<Clip[]>(`/jira/issue/${id}/sounds`, 60000);
-  return <Sounds clips={data ?? []} />;
-}
 
 /** Move the issue to another status in Jira: the ones Jira offers from where it is. */
 function Move({ id, status, auto, changed }: { id: string; status: string; auto: string; changed: () => void }) {
@@ -117,8 +132,9 @@ function Move({ id, status, auto, changed }: { id: string; status: string; auto:
   );
 }
 
-function Steps({ i, changed }: { i: Full; changed: () => void }) {
+function Steps({ i, code, changed }: { i: Full; code: Branch[]; changed: () => void }) {
   const all = steps(i);
+  const line = { ...i, id: 0, code, answer: i.answer && { status: i.answer.status, stands: i.answer.stands, url: i.answer.posted } } as unknown as Issue;
   return (
     <Card>
       <CardHeader><CardTitle className="flex flex-wrap items-center gap-2">How far it is <Badge dot>{i.status} in Jira</Badge></CardTitle></CardHeader>
@@ -135,6 +151,7 @@ function Steps({ i, changed }: { i: Full; changed: () => void }) {
           ))}
         </ol>
         {i.answer?.stands && <p className="border-l-2 border-primary pl-4 text-sm">{i.answer.stands}</p>}
+        <StepLine i={line} />
         {i.connected && !i.closed && <Move id={i.key} status={i.status} auto={i.move_live} changed={changed} />}
         {i.check && i.agent && <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
           <Badge variant={i.check.complete ? "good" : "warn"} dot>{i.check.complete ? "Checked by Bobot" : "Not complete"}</Badge>
@@ -167,16 +184,15 @@ function Chart({ i }: { i: Full }) {
 
 const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent is stuck", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira",
   pull: "Pull request opened", merged: "Pull request merged", ready: "Pull request is ready for review", passed: "Checks passed", failed: "Checks failed", conflict: "Pull request conflicts", live: "Went live in production",
-  moved: "Status changed in Jira", news: "Bobot told the agent what changed", "sent-back": "Bobot sent it back to the agent", nudged: "Bobot reminded the agent", checked: "Bobot checked the result" };
+  moved: "Status changed in Jira", "auto-posted": "Bobot posted your reply by itself", news: "Bobot told the agent what changed", "sent-back": "Bobot sent it back to the agent", nudged: "Bobot reminded the agent", checked: "Bobot checked the result" };
 const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-bad-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill",
-  pull: "bg-primary", ready: "bg-primary", merged: "bg-good-fill", passed: "bg-good-fill", live: "bg-good-fill", checked: "bg-good-fill", failed: "bg-bad-fill", conflict: "bg-bad-fill", "sent-back": "bg-warn-fill", nudged: "bg-warn-fill" };
+  pull: "bg-primary", ready: "bg-primary", merged: "bg-good-fill", passed: "bg-good-fill", live: "bg-good-fill", checked: "bg-good-fill", "auto-posted": "bg-good-fill", failed: "bg-bad-fill", conflict: "bg-bad-fill", "sent-back": "bg-warn-fill", nudged: "bg-warn-fill" };
 
 const To = ({ href, children }: { href: string; children: React.ReactNode }) => <a className="inline-flex max-w-full items-center gap-1 break-all text-primary-text hover:underline" href={href} target="_blank" rel="noreferrer">{children}<ExternalLink className="size-3 shrink-0" /></a>;
 
 /** The proof: the branch, its pull request, and what production runs, looked up now. */
-function Code({ id }: { id: string }) {
-  const { data } = useApi<Branch[]>(`/jira/issue/${id}/code`, 15000);
-  if (!data?.length) return null;
+function Code({ data }: { data: Branch[] | null }) {
+  if (!data?.length) return <p className="text-sm text-muted-foreground">{data ? "No branch has been pushed for this issue yet." : "Looking up the code…"}</p>;
   return (
     <Card>
       <CardHeader><CardTitle>Code and deployment</CardTitle></CardHeader>
@@ -211,6 +227,20 @@ function Code({ id }: { id: string }) {
         ))}
       </CardContent>
     </Card>
+  );
+}
+
+const PAGE = 8;
+
+/** What happened, newest first, a page at a time. */
+function HappenedList({ events, posted }: { events: Event[]; posted: string }) {
+  const [page, setPage] = useState(1);
+  const all = [...events].reverse(), at = Math.min(page, Math.max(1, Math.ceil(all.length / PAGE))), shown = all.slice((at - 1) * PAGE, at * PAGE);
+  return (
+    <div className="flex flex-col gap-2">
+      <ol className="flex flex-col">{shown.map((e, n) => <Happened key={`${e.ts}${e.kind}${at}-${n}`} link={e.kind === "posted" ? posted : e.link || undefined} e={e} last={n === shown.length - 1} />)}</ol>
+      {all.length > PAGE && <Pagination page={at} pageSize={PAGE} total={all.length} onPageChange={setPage} />}
+    </div>
   );
 }
 

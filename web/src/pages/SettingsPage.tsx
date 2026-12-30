@@ -83,6 +83,7 @@ export function SettingsPage({ refresh }: PageProps) {
         <CardHeader><CardTitle>Connections</CardTitle></CardHeader>
         <CardContent className="flex flex-col divide-y divide-border">
           <SettingRow title="Jira" description={v.jira_site ? `${v.jira_email} on ${v.jira_site}` : "Connect it on the Jira page, under Replies to post."} control={flag("jira_enabled")} />
+          <SettingRow title="Post sure Jira replies by itself" description="A reply is posted in your name ten minutes after Bobot wrote it, when an agent finished the work, Bobot read its result against your rules and found it complete, and nothing is left for you, such as a pull request to review. Every other reply still waits for your Post. Needs autopilot." control={flag("jira_post_auto")} />
           <SettingRow title="Move an issue in Jira when an agent starts" description="An issue that is still to do goes to its in-progress status once an agent works on it." control={flag("jira_move_started")} />
           <SettingRow title="Move an issue in Jira when its fix is live" description="The status it goes to once the fix is live and your reply about it is posted, such as Ready to Review (QA). Empty: never. Each issue is moved once, so when someone moves it back, that stands." control={text("jira_move_live", "Never")} />
           <SettingRow title="agent-agent" description="Shows the coding agents on this computer and lets you hand work to them." control={flag("agents_enabled")} />
