@@ -4,7 +4,7 @@ import {
 } from "@aies-application/scicom-design-system/components";
 import { ChevronDown, ChevronRight, Folder, Lock, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ago, api, size, type Source, SOURCE_NAME, useApi } from "../api";
+import { ago, api, size, type Source, SOURCE_NAME, useApi, useTab } from "../api";
 import type { PageProps } from "../App";
 import { Graph, type GraphData, TYPES } from "../Graph";
 
@@ -15,12 +15,11 @@ type Entity = { id: number; name: string; type: string; summary: string; links: 
 type Dir = { path: string; name: string; files: number; bytes: number; readable: number; private: number; newest: number };
 
 export function KnowledgePage({ overview }: PageProps) {
-  const start = location.hash.split("/")[2] as Source;
-  const [source, setSource] = useState<Source>(SOURCES.includes(start) ? start : "local");
+  const [source, setSource] = useTab(SOURCES);
   return (
     <>
       <PageHeader title="Knowledge" description="Each source has its own knowledge base, in its own file. They are never mixed: a reply uses files on this computer only in chats where you allow it." />
-      <Tabs value={source} onValueChange={(v) => setSource(v as Source)}>
+      <Tabs value={source} onValueChange={setSource}>
         <TabsList>{SOURCES.map((s) => <TabsTrigger key={s} value={s}>{SOURCE_NAME[s]} <TabsCount>{(overview?.sources[s].items ?? 0).toLocaleString("en")}</TabsCount></TabsTrigger>)}</TabsList>
         {SOURCES.map((s) => <TabsContent key={s} value={s} className="pt-4"><Base source={s} /></TabsContent>)}
       </Tabs>

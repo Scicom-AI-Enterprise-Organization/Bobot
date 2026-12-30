@@ -54,6 +54,7 @@ export function WorkChart({ work, runs }: { work: Work[]; runs: Run[] }) {
     <>
       <StatStrip>
         <StatCell label="Working for Bobot now" value={doing.length} hint={doing.map((w) => w.session).join(", ") || "nobody"} />
+        <StatCell label="Needs you" value={work.filter((w) => w.status === "blocked").length} tone="bad" hint="an agent is stuck" />
         <StatCell label="Waiting to start" value={work.filter((w) => w.status === "todo").length} hint="given, not started" />
         <StatCell label="Finished" value={shown.filter((w) => w.status === "done").length} hint={`of ${shown.length} given`} />
         <StatCell label="Agents' time" value={total ? spent(total) : "None"} hint="start to finish, added up" />

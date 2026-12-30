@@ -4,8 +4,9 @@ import {
 } from "@aies-application/scicom-design-system/components";
 import { Bot, Inbox, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { act, ago, api, type Draft, useApi } from "../api";
+import { act, ago, api, type Draft, useApi, useTab } from "../api";
 import type { PageProps } from "../App";
+import { State } from "./AgentsPage";
 
 const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", string]> = {
   waiting: ["warn", "Waiting for you"], sending: ["info", "Sending"], sent: ["good", "Sent"], failed: ["bad", "Not sent"], unsure: ["bad", "Check the chat"],
@@ -13,7 +14,7 @@ const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", stri
 };
 
 export function RepliesPage({ overview, refresh }: PageProps) {
-  const [view, setView] = useState("waiting");
+  const [view, setView] = useTab(["waiting", "sent", "aside"]);
   const { data, error, reload } = useApi<Draft[]>(`/drafts?status=${view}`, 4000);
   const changed = () => { void reload(); void refresh(); };
   return (
@@ -102,11 +103,11 @@ function DraftCard({ d, changed }: { d: Draft; changed: () => void }) {
             </ul>
           </details>
         )}
-        {offer && open && (
-          <Alert><AlertTitle>{d.handed ? `${offer.session} has this work` : `${offer.session} could do this work`}</AlertTitle>
+        {offer && (open || d.handed) && (
+          <Alert><AlertTitle className="flex items-center gap-2">{d.handed ? <>{offer.session} has this work <State s={d.handed.status} /></> : `${offer.session} could do this work`}</AlertTitle>
             <AlertDescription>
-              <p className="font-medium">{offer.title}</p><p className="whitespace-pre-wrap">{offer.note}</p>
-              {d.handed ? <a className="text-primary-text hover:underline" href="#/agents">See how it goes</a> : (
+              <p className="font-medium">{offer.title}</p><p className="whitespace-pre-wrap">{d.handed ? d.handed.note || "No news yet." : offer.note}</p>
+              {d.handed ? <a className="text-primary-text hover:underline" href="#/agents">Open Agents</a> : (
                 <Button className="mt-2" size="sm" variant="outline" disabled={handing} onClick={async () => {
                   setHanding(true);
                   await act(api("/agents/handover", "POST", { ...offer, chat: d.chat }), `Handed over to ${offer.session}`);

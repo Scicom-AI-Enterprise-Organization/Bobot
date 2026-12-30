@@ -79,6 +79,7 @@ def overview():
         "messages": store.kb("teams").value("SELECT COUNT(*) FROM messages"),
         "drafts": {r["status"]: r["n"] for r in st.all("SELECT status,COUNT(*) n FROM drafts GROUP BY status")},
         "chats": {r["policy"]: r["n"] for r in st.all("SELECT policy,COUNT(*) n FROM chats GROUP BY policy")},
+        "blocked": st.value("SELECT COUNT(*) FROM work WHERE status='blocked'"),
         "active": jobs.active(), "runs": st.all("SELECT * FROM runs ORDER BY id DESC LIMIT 8"),
         "settings": settings.load(), "working_hours": jobs.working_hours(), "style": bool(st.note("style")),
     }
@@ -207,7 +208,11 @@ def drafts(status: str = "waiting"):
         r["trace"] = json.loads(r["trace"])
         r["last"] = teams.recent(r["chat"], 6)
         offer = r["trace"].get("handover")
-        r["handed"] = bool(offer) and bool(store.state().one("SELECT 1 FROM handovers WHERE chat=? AND title=?", r["chat"], agents.short(offer["title"])))
+        r["handed"] = offer and store.state().one(
+            "SELECT COALESCE(w.status,'todo') status, COALESCE(w.note,'') note FROM handovers h LEFT JOIN work w ON w.task=h.task WHERE h.chat=? AND h.title=? ORDER BY h.id DESC",
+            r["chat"], agents.short(offer["title"]))
+        if r["handed"] and "Handed over from Bobot." in r["handed"]["note"]:
+            r["handed"]["note"] = ""  # still what was asked
     return rows
 
 
@@ -353,7 +358,12 @@ class HandOver(BaseModel):
 
 @app.post("/api/agents/handover")
 def hand_over(body: HandOver):
-    return agents.hand_over(body.session, body.title, body.note, body.chat)
+    out = agents.hand_over(body.session, body.title, body.note, body.chat)
+    try:
+        agents.track()  # so it shows at once
+    except agents.AgentsError:
+        pass
+    return out
 
 
 # Settings and jobs ---------------------------------------------------------

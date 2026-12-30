@@ -1,7 +1,7 @@
 import { BarChart, BarList, ChartCard, EmptyState, Heatmap, PageHeader, SegmentedControl, StatCell, StatStrip } from "@aies-application/scicom-design-system/components";
 import { ChartColumn } from "lucide-react";
 import { useState } from "react";
-import { useApi } from "../api";
+import { useApi, useTab } from "../api";
 import type { PageProps } from "../App";
 
 type Ranked = { name: string; n: number; wait: number; days: number };
@@ -39,7 +39,7 @@ function Ranking({ title, description, rows, value, show, columns }: {
 }
 
 export function InsightsPage(_: PageProps) {
-  const [days, setDays] = useState("0");
+  const [days, setDays] = useTab(["0", "30", "90", "365"]);
   const [whose, setWhose] = useState("mine");
   const { data } = useApi<Insights>(`/insights?days=${days}`, 60000);
   const range = <SegmentedControl aria-label="How far back" value={days} onValueChange={setDays} options={[{ value: "30", label: "30 days" }, { value: "90", label: "90 days" }, { value: "365", label: "1 year" }, { value: "0", label: "All" }]} />;

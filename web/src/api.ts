@@ -8,7 +8,7 @@ export type Run = { id: number; job: string; status: "running" | "done" | "faile
 export type Settings = Record<string, string | number | boolean | string[] | number[]>;
 export type Stats = { items: number; entities: number; edges: number; groups: number; newest: number | null };
 export type Overview = {
-  me: string; sources: Record<Source, Stats>; folders: number; kept_private: number; messages: number;
+  blocked: number; me: string; sources: Record<Source, Stats>; folders: number; kept_private: number; messages: number;
   drafts: Record<string, number>; chats: Record<string, number>; active: string[]; runs: Run[]; settings: Settings; working_hours: boolean; style: boolean;
 };
 export type Policy = "ignore" | "draft" | "auto";
@@ -19,7 +19,7 @@ export type Chat = {
 export type Message = { chat: string; ts: number; who: string; me: number; text: string; re: string };
 export type Lookup = { question: string; source: string; answer: string; sure: boolean; facts: { fact: string; ref: string }[] };
 export type Draft = {
-  id: number; chat: string; title: string; kind: string; status: string; text: string; original: string; handed: boolean; confidence: number; why: string; updated: number; last: Message[];
+  id: number; chat: string; title: string; kind: string; status: string; text: string; original: string; handed?: { status: string; note: string } | null; confidence: number; why: string; updated: number; last: Message[];
   trace: { sources?: string[]; plan?: { reason: string }; found?: Lookup[]; problems?: string[]; handover?: { session: string; title: string; note: string } | null };
 };
 export type Agent = { name: string; num: number; agent: string; status: string; folder: string; model: string; goal: string };
@@ -76,6 +76,19 @@ export function useApi<T>(path: string | null, every = 0) {
 }
 
 /** Runs an action and says what happened. Returns undefined when it failed. */
+/** The open tab of a page, kept in the address (#/replies/sent), so a link, a reload and Back keep it. The first one is the default. */
+export function useTab<T extends string>(tabs: readonly T[]): [T, (tab: string) => void] {
+  const [page] = useState(() => location.hash.split("/")[1]);
+  const read = () => { const t = location.hash.split("/")[2] as T; return tabs.includes(t) ? t : tabs[0]; };
+  const [tab, setTab] = useState(read);
+  useEffect(() => {
+    const go = () => { if (location.hash.split("/")[1] === page) setTab(read()); };
+    addEventListener("hashchange", go);
+    return () => removeEventListener("hashchange", go);
+  });
+  return [tab, (t) => { location.hash = t === tabs[0] ? `#/${page}` : `#/${page}/${t}`; }];
+}
+
 export async function act<T>(work: Promise<T>, done?: string): Promise<T | undefined> {
   try {
     const out = await work;

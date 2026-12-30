@@ -58,7 +58,7 @@ export function App() {
           {GROUPS.map(([label, keys]) => (
             <SidebarSection key={label} label={label}>
               {keys.map((k) => (
-                <SidebarItem key={k} icon={PAGES[k].icon} label={PAGES[k].label} href={`#/${k}`} active={at === k} count={k === "replies" && waiting ? waiting : undefined} />
+                <SidebarItem key={k} icon={PAGES[k].icon} label={PAGES[k].label} href={`#/${k}`} active={at === k} count={(k === "replies" ? waiting : k === "agents" ? data?.blocked : 0) || undefined} />
               ))}
             </SidebarSection>
           ))}

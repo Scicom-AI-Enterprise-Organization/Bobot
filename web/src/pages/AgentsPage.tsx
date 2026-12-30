@@ -4,26 +4,35 @@ import {
 } from "@aies-application/scicom-design-system/components";
 import { Bot, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { act, type Agent, ago, api, type Run, useApi, type Work } from "../api";
+import { act, type Agent, ago, api, type Run, useApi, useTab, type Work } from "../api";
 import type { PageProps } from "../App";
 import { spent, WorkChart, worked } from "./WorkChart";
 
 type Agents = { up: boolean; error?: string; sessions: Agent[]; work: Work[]; runs: Run[] };
 const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", string]> = {
-  idle: ["good", "Free"], busy: ["info", "Working"], waiting: ["warn", "Waiting"], todo: ["default", "To do"], doing: ["info", "In progress"], blocked: ["bad", "Blocked"], done: ["good", "Done"], person: ["warn", "Needs you"], unknown: ["default", "Not known"],
+  idle: ["good", "Free"], busy: ["info", "Working"], waiting: ["warn", "Waiting"], todo: ["default", "To do"], doing: ["info", "In progress"], blocked: ["bad", "Needs you"], done: ["good", "Work finished"], person: ["warn", "Needs you"], unknown: ["default", "Not known"],
 };
 export const State = ({ s }: { s: string }) => { const [v, w] = STATUS[s] ?? (["default", s] as const); return <Badge variant={v} dot>{w}</Badge>; };
 
 export function AgentsPage(_: PageProps) {
   const { data, reload } = useApi<Agents>("/agents", 8000);
-  const [give, setGive] = useState<string | null>(null);
+  const [give, setGive] = useState<{ session: string; title?: string; note?: string } | null>(null);
+  const [tab, setTab] = useTab(["work", "sessions"]);
+  const stuck = (data?.work ?? []).filter((w) => w.status === "blocked" && !data?.work.some((a) => a.title.startsWith("Answer: ") && w.title.startsWith(a.title.slice(8)) && a.given > w.given));
   return (
     <>
       <PageHeader title="Agents" description="Claude Code and Codex sessions on this computer, through agent-agent. Hand work to one, and its result is used when Bobot answers the chat it came from."
-        actions={<Button disabled={!data?.up} onClick={() => setGive("")}>Hand over work</Button>} />
+        actions={<Button disabled={!data?.up} onClick={() => setGive({ session: "" })}>Hand over work</Button>} />
       {data && !data.up && <Alert variant="warn"><TriangleAlert /><AlertTitle>agent-agent is not running</AlertTitle><AlertDescription>{data.error}</AlertDescription></Alert>}
+      {stuck.map((w) => (
+        <Alert key={w.task} variant="warn"><TriangleAlert /><AlertTitle>{w.session} needs you: {w.title}</AlertTitle>
+          <AlertDescription>
+            <p className="max-h-80 overflow-auto whitespace-pre-wrap" tabIndex={0}>{w.note || "It did not say why."}</p>
+            <Button className="mt-2" size="sm" variant="outline" onClick={() => setGive({ session: w.session, title: `Answer: ${w.title}`, note: `This is about card #${w.task}, which is blocked. Go on with it.\n\n` })}>Answer {w.session}</Button>
+          </AlertDescription></Alert>
+      ))}
       {data && <WorkChart work={data.work} runs={data.runs} />}
-      <Tabs defaultValue="work">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList><TabsTrigger value="work">Work for Bobot <TabsCount>{data?.work.length ?? 0}</TabsCount></TabsTrigger><TabsTrigger value="sessions">All agents here <TabsCount>{data?.sessions.length ?? 0}</TabsCount></TabsTrigger></TabsList>
         <TabsContent value="sessions" className="pt-4">
           {data?.sessions.length === 0 ? <EmptyState icon={<Bot />} title="No agents are running">Open Claude Code or Codex in a project folder and it shows here.</EmptyState> : (
@@ -34,7 +43,7 @@ export function AgentsPage(_: PageProps) {
                   <TableCell className="font-medium">{s.name}</TableCell><TableCell><Badge variant="outline">{s.agent}</Badge></TableCell><TableCell><State s={s.status} /></TableCell>
                   <TableCell className="max-w-60 truncate text-muted-foreground" title={s.folder}>{s.folder.split("/").pop()}</TableCell>
                   <TableCell className="max-w-120 truncate text-muted-foreground" title={s.goal}>{s.goal}</TableCell>
-                  <TableCell className="text-right"><Button variant="ghost" size="xs" onClick={() => setGive(s.name)}>Hand over</Button></TableCell>
+                  <TableCell className="text-right"><Button variant="ghost" size="xs" onClick={() => setGive({ session: s.name })}>Hand over</Button></TableCell>
                 </TableRow>
               ))}</TableBody>
             </Table>
@@ -48,14 +57,24 @@ export function AgentsPage(_: PageProps) {
                 <TableRow key={h.task}>
                   <TableCell className="max-w-80 font-medium whitespace-normal">{h.title}</TableCell><TableCell>{h.session}</TableCell><TableCell><State s={h.status} /></TableCell>
                   <TableCell className="text-right tabular-nums">{h.started ? spent(worked(h) ?? 0) : ""}</TableCell>
-                  <TableCell className="max-w-160 whitespace-normal text-text-2"><div className="line-clamp-3" title={h.note}>{h.note}</div></TableCell><TableCell>{ago(h.given)}</TableCell>
+                  <TableCell className="max-w-160 whitespace-normal text-text-2"><Note text={h.note} /></TableCell><TableCell>{ago(h.given)}</TableCell>
                 </TableRow>
               ))}</TableBody>
             </Table>
           )}
         </TabsContent>
       </Tabs>
-      {give !== null && <HandoverSheet session={give} onClose={() => { setGive(null); void reload(); }} />}
+      {give !== null && <HandoverSheet {...give} onClose={() => { setGive(null); void reload(); }} />}
+    </>
+  );
+}
+
+function Note({ text }: { text: string }) {
+  const [all, setAll] = useState(false);
+  return (
+    <>
+      <div className={all ? "whitespace-pre-wrap" : "line-clamp-3"}>{text}</div>
+      {text.length > 240 && <button type="button" className="text-primary-text hover:underline" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}
     </>
   );
 }

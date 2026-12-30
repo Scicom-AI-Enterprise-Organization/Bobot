@@ -96,8 +96,8 @@ def track():
 
 
 def work() -> list[dict]:
-    """What agents do for Bobot: what is going on first, then the newest."""
-    rows = store.state().all("SELECT * FROM work ORDER BY CASE status WHEN 'doing' THEN 0 WHEN 'blocked' THEN 1 WHEN 'todo' THEN 2 ELSE 3 END, given DESC LIMIT 200")
+    """What agents do for Bobot: what waits for the person first, then what is going on, then the newest."""
+    rows = store.state().all("SELECT * FROM work ORDER BY CASE status WHEN 'blocked' THEN 0 WHEN 'doing' THEN 1 WHEN 'todo' THEN 2 ELSE 3 END, given DESC LIMIT 200")
     for r in rows:
         if r["status"] == "todo" or "Handed over from Bobot." in r["note"]:
             r["note"] = ""  # still what was asked, no news yet
