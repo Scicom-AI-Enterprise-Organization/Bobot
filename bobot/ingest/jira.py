@@ -127,7 +127,12 @@ def waiting_for(comments: list[dict], me: str) -> dict | None:
     return None
 
 
-READ = "jira_read_2"  # a new number reads everything once more: 2 added the dates
+def said(comments: list[dict]) -> list[dict]:
+    """Who wrote what and when, oldest first."""
+    return [{"who": (c.get("author") or {}).get("displayName", ""), "at": c.get("created") or "", "text": privacy.redact(plain(c.get("body")).strip())[:3000]} for c in comments[-60:]]
+
+
+READ = "jira_read_3"  # a new number reads everything once more: 2 added the dates, 3 the comments with theirs
 
 
 def dates(f: dict) -> dict:
@@ -155,7 +160,7 @@ def save(issue: dict, site: str, me: str = ""):
     meta = {"key": issue["key"], "status": name("status"), "type": name("issuetype"), "priority": name("priority"),
             "assignee": name("assignee", "displayName"), "project": name("project"), "url": f"https://{site}/browse/{issue['key']}",
             "mine": bool(me) and name("assignee", "accountId") == me, "closed": ((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done",
-            "waiting": waiting_for(comments, me) if me else None, **dates(f)}
+            "waiting": waiting_for(comments, me) if me else None, "comments": said(comments), **dates(f)}
     store.kb("jira").put(f"jira:{issue['key']}", "issue", privacy.redact(f"{issue['key']} {f.get('summary', '')}"), privacy.redact(body),
                          name("project", "key") or issue["key"].split("-")[0], when, len(body), updated, meta)
 

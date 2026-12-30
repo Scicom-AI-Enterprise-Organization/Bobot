@@ -65,6 +65,7 @@ def progress() -> dict[str, dict]:
         elif r["key"] not in out:
             out[r["key"]] = {"task": None, "session": "", "status": "person", "note": "", "given": r["created"], "why": r["why"]}
     for key, tasks in all_of.items():
+        out[key]["tasks"] = sorted(tasks)
         out[key]["results"] = [work[t]["note"] for t in sorted(tasks) if work[t]["status"] == "done" and work[t]["note"]]
     return out
 

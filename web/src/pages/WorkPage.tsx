@@ -1,5 +1,5 @@
 import { Alert, AlertDescription, Badge, Button, Card, EmptyState, Label, PageHeader, Textarea } from "@aies-application/scicom-design-system/components";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { act, type Agent, ago, api, useApi, useUnsent, type Work } from "../api";
 import { HandoverSheet, State } from "./AgentsPage";
@@ -44,7 +44,7 @@ export function WorkPage({ task }: { task: string }) {
       {w.issues.length > 0 && (
         <Alert><AlertDescription>
           Nothing is posted in Jira by itself. <a className="text-primary-text hover:underline" href="#/jira/replies">See the replies that wait for you</a>
-          <ul className="mt-1">{w.issues.map((i) => <li key={i.key}><a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={i.url} target="_blank" rel="noreferrer">{i.title}<ExternalLink className="size-3" /></a></li>)}</ul>
+          <ul className="mt-1">{w.issues.map((i) => <li key={i.key}><a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={`#/jira/${i.key}`}>{i.title}</a></li>)}</ul>
         </AlertDescription></Alert>
       )}
       <ol className="flex flex-col gap-3">

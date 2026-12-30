@@ -903,7 +903,7 @@ def test_api_answers_only_the_dashboard(chat, monkeypatch):
     assert ok.patch("/api/chats/48:notes", json={"policy": "auto"}).status_code == 400
     assert ok.get("/api/kb/nope/graph").status_code == 404
     assert ok.get("/api/messages", params={"chat": "c1"}).json()[1]["text"] == "is the build green?"
-    for path in ("/api/inbox", "/api/inbox/c1", "/api/kb/teams/groups", "/api/kb/teams/graph", "/api/folders", "/api/jira", "/api/jira/answers", "/api/rules", "/api/style", "/api/runs", "/api/settings"):
+    for path in ("/api/inbox", "/api/inbox/c1", "/api/kb/teams/groups", "/api/kb/teams/graph", "/api/folders", "/api/jira", "/api/jira/connected", "/api/jira/answers", "/api/rules", "/api/style", "/api/runs", "/api/settings"):
         assert ok.get(path).status_code == 200, path
 
 
@@ -1160,3 +1160,24 @@ def test_an_older_database_gets_the_new_column(home):
     old.close()
     assert store.state().value("SELECT looked_ts FROM chats") == 7
     store.State()  # and only once
+
+
+def test_an_issue_has_its_own_story(home):
+    from bobot import issue, settings, store
+    from bobot.ingest import jira
+    settings.save({"jira_from": "2026-12-01", "jira_site": "x.atlassian.net"})
+    comment = {"id": "1", "author": {"displayName": "Ben Tan", "accountId": "ben"}, "created": "2026-12-03T10:00:00.000+0800", "body": "still broken: help"}
+    jira.save({"key": "OPS-7", "fields": {"summary": "Login fails", "description": "It fails", "created": "2026-12-02T10:00:00.000+0800", "assignee": {"accountId": "me"}, "comment": {"comments": [comment]}}}, "x.atlassian.net", "me")
+    st = store.state()
+    made = issue._at(comment["created"])
+    st.run("INSERT INTO work VALUES(9,'falcon','Jira OPS-7: fix login','done','Fixed on a branch',?,?,?)", made + 100, made + 200, made + 900)
+    st.run("INSERT INTO answers(key,text,stands,status,comment,url,why,updated) VALUES('OPS-7','fixed on a branch','Not live yet','waiting','1','','',?)", made + 1000)
+    for status, text, after in (("doing", "", 200), ("doing", "", 200), ("done", "Fixed on a branch", 900)):
+        st.run("INSERT INTO news(task,ts,who,status,text) VALUES(9,?,'falcon',?,?)", made + after, status, text)
+    out = issue.one("OPS-7")
+    assert [e["kind"] for e in out["events"]] == ["raised", "comment", "given", "started", "finished", "reply"]
+    assert out["about"] == "It fails" and out["comments"][0]["text"] == "still broken: help" and out["answer"]["stands"] == "Not live yet" and [w["task"] for w in out["work"]] == [9]
+    kb = store.kb("jira")
+    kb.run("UPDATE items SET meta=json_remove(meta,'$.comments')")
+    assert issue.one("OPS-7")["comments"] == [{"who": "Ben Tan", "at": "", "text": "still broken: help"}]
+    assert issue.one("OPS-8") is None

@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import agents, answers, commands, inbox, insights, jobs, learn, reply, rules, settings, store, talk, tickets
+from . import agents, answers, commands, inbox, insights, issue, jobs, learn, reply, rules, settings, store, talk, tickets
 from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -141,9 +141,22 @@ def folders(parent: str = ""):
 
 @app.get("/api/jira")
 def issues():
-    work = tickets.progress()
-    return [{**(m := json.loads(r["meta"])), "id": r["id"], "title": r["title"], "updated": r["mtime"], "agent": work.get(m.get("key"))}
+    work, said = tickets.progress(), {r["key"]: {"status": r["status"], "stands": r["stands"]} for r in store.state().all("SELECT key,status,stands FROM answers")}
+    return [{**(m := json.loads(r["meta"])), "comments": None, "id": r["id"], "title": r["title"], "updated": r["mtime"], "agent": work.get(m.get("key")), "answer": said.get(m.get("key"))}
             for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC LIMIT 1000")]
+
+
+@app.get("/api/jira/issue/{key}")
+def one_issue(key: str):
+    out = issue.one(key)
+    if not out:
+        raise HTTPException(404, "Bobot has not read this issue")
+    return out
+
+
+@app.get("/api/jira/connected")
+def jira_connected():
+    return {"connected": jira.connected()}
 
 
 @app.get("/api/jira/answers")

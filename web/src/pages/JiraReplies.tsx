@@ -7,10 +7,10 @@ import { act, ago, api, useApi, useEdit, useUnsent } from "../api";
 import type { PageProps } from "../App";
 import { State } from "./AgentsPage";
 
-type Answer = { key: string; title: string; url: string; state: string; asked: { who: string; text: string } | null; work: { task: number | null; session: string; status: string } | null;
+export type Answer = { key: string; title: string; url: string; state: string; asked: { who: string; text: string } | null; work: { task: number | null; session: string; status: string } | null;
   text: string; stands: string; status: string; why: string; updated: number; posted: string };
 type Answers = { connected: boolean; issues: Answer[] };
-const WAITS = ["waiting", "failed", "unsure", "posting"];
+export const WAITS = ["waiting", "failed", "unsure", "posting"];
 const copy = async (text: string) => { await navigator.clipboard.writeText(text); };
 
 /** Every issue in the chosen dates: where it stands, and the reply that waits for the person's click. */
@@ -35,7 +35,7 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
           <ul className="flex flex-col divide-y divide-border border border-border bg-card">
             {rest.map((a) => (
               <li key={a.key} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-                <div className="min-w-0 flex-1"><a className="font-medium text-primary-text hover:underline" href={a.posted || a.url} target="_blank" rel="noreferrer">{a.title}</a>{a.stands && <p className="text-text-2">{a.stands}</p>}</div>
+                <div className="min-w-0 flex-1"><a className="font-medium text-primary-text hover:underline" href={`#/jira/${a.key}`}>{a.title}</a>{a.stands && <p className="text-text-2">{a.stands}</p>}</div>
                 {a.work && <State s={a.work.status} />}
                 <Badge variant={a.status === "posted" ? "good" : "default"} dot>{a.status === "posted" ? `Replied ${ago(a.updated)}` : a.status === "skipped" ? "Put aside" : a.updated ? "No reply needed" : "Not written yet"}</Badge>
                 <Button size="xs" variant="ghost" disabled={busy} onClick={async () => { await act(api(`/jira/answers/${a.key}/again`, "POST")); changed(); }}>Write a reply</Button>
@@ -48,7 +48,7 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
   );
 }
 
-function AnswerCard({ a, connected, busy, changed }: { a: Answer; connected: boolean; busy: boolean; changed: () => void }) {
+export function AnswerCard({ a, connected, busy, changed, title }: { a: Answer; connected: boolean; busy: boolean; changed: () => void; title?: string }) {
   const [text, setText] = useEdit(`jira-${a.key}`);
   const [posting, setPosting] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -62,12 +62,12 @@ function AnswerCard({ a, connected, busy, changed }: { a: Answer; connected: boo
   return (
     <Card>
       <CardHeader>
-        <CardTitle><a className="inline-flex items-center gap-1 hover:underline" href={a.url} target="_blank" rel="noreferrer">{a.title}<ExternalLink className="size-3.5" /></a></CardTitle>
+        <CardTitle>{title ?? <a className="hover:underline" href={`#/jira/${a.key}`}>{a.title}</a>}</CardTitle>
         <CardDescription>{a.state} · written {ago(a.updated)}</CardDescription>
         {a.work && <CardAction>{a.work.task ? <a href={`#/agents/${a.work.task}`} title={`${a.work.session}: open the work`}><State s={a.work.status} /></a> : <State s={a.work.status} />}</CardAction>}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {a.stands && <p className="text-sm">{a.stands}</p>}
+        {a.stands && !title && <p className="text-sm">{a.stands}</p>}
         {a.asked && <p className="border-l-2 border-border pl-4 text-sm text-text-2"><span className="font-medium">{a.asked.who}</span> {a.asked.text}</p>}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`answer-${a.key}`}>Reply</Label>

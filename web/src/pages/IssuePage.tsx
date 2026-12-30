@@ -1,0 +1,139 @@
+import {
+  Badge, Button, Card, CardContent, CardHeader, CardTitle, ChartCard, ChartLegend, EmptyState, PageHeader, SegmentedControl,
+} from "@aies-application/scicom-design-system/components";
+import { ArrowLeft, Check, ExternalLink, Hand, Minus } from "lucide-react";
+import { useState } from "react";
+import { ago, useApi, type Work } from "../api";
+import type { PageProps } from "../App";
+import { HandoverSheet, State } from "./AgentsPage";
+import { type Answer, AnswerCard, WAITS } from "./JiraReplies";
+import { RichText } from "./RichText";
+import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
+
+type Event = { ts: number; kind: string; who: string; text: string; task: number | null };
+type Full = { key: string; title: string; status: string; type: string; priority: string; assignee: string; project: string; url: string; mine: boolean; closed: boolean; updated: number; raised: number | null; about: string;
+  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean };
+const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const DAY = 86400;
+
+/** One issue: how far it is, what happened when, who worked on it, and the reply that waits. */
+export function IssuePage({ id, overview, refresh }: { id: string } & PageProps) {
+  const { data: i, error, reload } = useApi<Full>(`/jira/issue/${id}`, 6000);
+  const [give, setGive] = useState(false);
+  const back = <a className="inline-flex items-center gap-1 self-start text-sm text-primary-text hover:underline" href="#/jira"><ArrowLeft className="size-4" />All issues</a>;
+  if (!i) return <>{back}{error ? <EmptyState title="This issue is not here" action={<Button size="sm" asChild><a href="#/jira">See your issues</a></Button>}>{error}</EmptyState> : <p className="text-sm text-muted-foreground" role="status">Opening {id}…</p>}</>;
+  const changed = () => { void reload(); void refresh(); };
+  const waits = i.answer && WAITS.includes(i.answer.status);
+  return (
+    <>
+      {back}
+      <PageHeader title={i.title.slice(i.key.length + 1)} description={[i.key, i.type, i.priority && `${i.priority} priority`, i.project, `assigned to ${i.assignee || "nobody"}`].filter(Boolean).join(" · ")}
+        actions={<><Button variant="outline" asChild><a href={i.url} target="_blank" rel="noreferrer">Open in Jira<ExternalLink /></a></Button><Button variant="outline" onClick={() => setGive(true)}>Hand over</Button></>} />
+      <Steps i={i} />
+      {waits && <AnswerCard a={i.answer!} connected={i.connected} busy={!!overview?.active.includes("answers")} changed={changed} title="The reply that waits for you" />}
+      {waits && !i.connected && <p className="text-sm text-muted-foreground">To post from here, <a className="text-primary-text hover:underline" href="#/jira/replies">connect Jira once</a>.</p>}
+      <Chart i={i} />
+      <div className="grid items-start gap-page-gap lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle>What happened</CardTitle></CardHeader>
+          <CardContent><ol className="flex flex-col">{[...i.events].reverse().map((e, n) => <Happened key={`${e.ts}${e.kind}${n}`} e={e} last={n === i.events.length - 1} />)}</ol></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>What Jira says</CardTitle></CardHeader>
+          <CardContent className="flex flex-col gap-4 text-sm">
+            <div className="break-words"><RichText text={i.about || "No description."} /></div>
+            {i.comments.length > 0 && (
+              <details><summary className="cursor-pointer font-medium">{i.comments.length === 1 ? "1 comment" : `${i.comments.length} comments`}</summary>
+                <ol className="mt-3 flex flex-col gap-3">{i.comments.map((c, n) => (
+                  <li key={n} className="border-l-2 border-border pl-4"><span className="font-medium">{c.who}</span> {c.at && <span className="text-xs text-muted-foreground">{when(new Date(c.at.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")).getTime() / 1000)}</span>}
+                    <div className="break-words text-text-2"><RichText text={c.text} /></div></li>))}</ol></details>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+      {give && <HandoverSheet onClose={() => setGive(false)} title={i.title} note={`Jira issue ${i.key}: ${i.url}`} />}
+    </>
+  );
+}
+
+type Step = { name: string; look: "done" | "now" | "you" | "later" | "skip"; text: string };
+function steps(i: Full): Step[] {
+  const a = i.agent?.status ?? "", r = i.answer?.status ?? "", w = i.work, last = w[w.length - 1];
+  const working = a === "todo" || a === "doing", stuck = a === "blocked" || a === "person", written = !!i.answer?.text && r !== "none", posted = r === "posted";
+  const total = w.reduce((n, x) => n + (x.started ? (x.ended ?? Date.now() / 1000) - x.started : 0), 0);
+  return [
+    { name: "Raised", look: "done", text: i.raised ? when(i.raised) : "Date not known" },
+    w.length ? { name: "Given to an agent", look: "done", text: `${[...new Set(w.map((x) => x.session))].join(", ")}, ${when(w[0].given)}` } : { name: "Given to an agent", look: stuck ? "you" : written ? "skip" : "later", text: stuck ? i.agent!.why || "Needs you" : written ? "Not needed so far" : "Not yet" },
+    working ? { name: "Agent works on it", look: "now", text: last?.started ? `${spent(total)} so far` : "Not started yet" }
+      : stuck && w.length ? { name: "Agent is stuck", look: "you", text: "It needs you" }
+      : { name: "Work finished", look: a === "done" ? "done" : written ? "skip" : "later", text: a === "done" ? `After ${spent(total)}` : written ? "No agent work" : "Not yet" },
+    { name: "Reply written", look: written ? "done" : "later", text: written ? when(i.answer!.updated) : r === "none" && i.answer?.updated ? "No reply needed" : "Not yet" },
+    { name: "Reply posted", look: posted ? "done" : written && WAITS.includes(r) ? "you" : "later", text: posted ? when(i.answer!.updated) : r === "skipped" ? "You put it aside" : written ? "Waits for your click" : "Not yet" },
+  ];
+}
+const DOT = { done: "border-good-fill bg-good-fill text-white", now: "border-primary bg-primary text-white", you: "border-warn-fill bg-warn-fill text-white", later: "border-border bg-card", skip: "border-border bg-muted text-muted-foreground" };
+const SAID = { done: "done", now: "now", you: "needs you", later: "not yet", skip: "skipped" };
+
+function Steps({ i }: { i: Full }) {
+  const all = steps(i);
+  return (
+    <Card>
+      <CardHeader><CardTitle className="flex flex-wrap items-center gap-2">How far it is <Badge dot>{i.status} in Jira</Badge></CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <ol className="grid gap-4 sm:grid-cols-5 sm:gap-0">
+          {all.map((s, n) => (
+            <li key={s.name} className="relative flex gap-3 pr-4 sm:flex-col sm:gap-2">
+              {n < all.length - 1 && <span aria-hidden className={`absolute top-3 right-0 left-6 hidden h-0.5 sm:block ${all[n + 1].look === "later" ? "bg-border" : "bg-good-fill"}`} />}
+              <span aria-hidden className={`relative grid size-6 shrink-0 place-items-center rounded-full border-2 ${DOT[s.look]}`}>
+                {s.look === "done" ? <Check className="size-3.5" /> : s.look === "you" ? <Hand className="size-3.5" /> : s.look === "skip" ? <Minus className="size-3.5" /> : s.look === "now" ? <span className="size-2 animate-pulse rounded-full bg-white" /> : null}
+              </span>
+              <span className="min-w-0 text-sm"><span className={`block ${s.look === "later" || s.look === "skip" ? "text-muted-foreground" : "font-medium"}`}>{s.name}<span className="sr-only">: {SAID[s.look]}</span></span><span className="block text-xs text-muted-foreground">{s.text}</span></span>
+            </li>
+          ))}
+        </ol>
+        {i.answer?.stands && <p className="border-l-2 border-primary pl-4 text-sm">{i.answer.stands}</p>}
+        <p className="text-xs text-muted-foreground">Bobot does not see when a fix is merged or goes live.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Chart({ i }: { i: Full }) {
+  const now = Date.now() / 1000, given = i.work.length ? Math.min(...i.work.map((w) => w.given)) : null;
+  const [range, setRange] = useState("all");
+  const dots = (kinds: string[], look: string) => i.events.filter((e) => kinds.includes(e.kind)).map((e) => ({ from: e.ts, to: e.ts, look, dot: true,
+    tip: `${e.kind === "raised" ? "Raised" : e.kind === "closed" ? "Closed" : e.kind === "reply" ? "Reply written" : e.kind === "posted" ? "Reply posted" : e.who}, ${when(e.ts)}${e.kind === "comment" ? `: ${e.text.slice(0, 160)}` : ""}` }));
+  const jira = dots(["raised", "comment", "closed"], "wait"), reply = dots(["reply", "posted"], "done"), n = i.events.filter((e) => e.kind === "comment").length;
+  const rows: Line[] = [{ key: "jira", who: "In Jira", what: "Raised and commented", bars: jira, time: 0, side: n === 1 ? "1 comment" : `${n} comments` }, ...i.work.map((w) => workLine(w, now)),
+    ...(reply.length ? [{ key: "reply", who: "Reply", what: i.answer?.status === "posted" ? "Posted" : "Written, not posted", bars: reply, time: 0, side: "" }] : [])];
+  const from = range === "agents" && given ? given - 300 : Math.min(i.raised ?? now, given ?? now, now - 600);
+  const looks = ["wait", "doing", "done", "blocked"].filter((k) => i.work.some((w) => workLine(w, now).bars.some((b) => b.look === k)));
+  return (
+    <ChartCard title="Timeline" description="Dots are moments, bars are the time an agent had it. Point at one to read more."
+      legend={<div className="flex flex-wrap items-center gap-4">
+        {given && now - from > 0 && <SegmentedControl size="sm" aria-label="From when" value={range} onValueChange={setRange} options={[{ value: "all", label: "Since it was raised" }, { value: "agents", label: "Since an agent has it" }]} />}
+        {looks.length > 1 && <ChartLegend items={looks.map((k) => ({ label: LOOK[k].name, color: LOOK[k].color }))} />}</div>}
+      chart={<Lanes rows={rows.map((l) => ({ ...l, bars: l.bars.filter((b) => b.to >= from) }))} first={from} now={now} />}
+      table={{ columns: ["When", "What", "Who"], rows: i.events.map((e) => [clock(e.ts, now - e.ts > DAY), TITLE[e.kind] ?? e.kind, e.who]) }} />
+  );
+}
+
+const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent is stuck", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira" };
+const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-bad-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill" };
+
+function Happened({ e, last }: { e: Event; last: boolean }) {
+  const [all, setAll] = useState(false);
+  const title = e.kind === "comment" ? `${e.who} commented` : e.kind === "given" ? `Given to ${e.who}` : ["started", "stuck", "finished", "note"].includes(e.kind) ? `${e.who} ${{ started: "started", stuck: "is stuck", finished: "finished", note: "wrote" }[e.kind]}` : TITLE[e.kind];
+  return (
+    <li className="relative flex gap-3 pb-5 text-sm">
+      {!last && <span aria-hidden className="absolute top-3 bottom-0 left-[4.5px] w-px bg-border" />}
+      <span aria-hidden className={`relative mt-1.5 size-2.5 shrink-0 rounded-full ${COLOR[e.kind] ?? "bg-muted-foreground"}`} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-x-2"><span className="font-medium">{title}</span><span className="text-xs text-muted-foreground" title={when(e.ts)}>{Date.now() / 1000 - e.ts < DAY ? ago(e.ts) : when(e.ts)}</span>
+          {e.task && <a className="text-xs text-primary-text hover:underline" href={`#/agents/${e.task}`}>card #{e.task}</a>}</div>
+        {e.text && <div className={`mt-0.5 break-words text-text-2 ${all ? "" : "line-clamp-2"}`}>{all ? <RichText text={e.text} /> : e.text}</div>}
+        {e.text.length > 180 && <button type="button" className="cursor-pointer text-primary-text hover:underline" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}
+      </div>
+    </li>
+  );
+}
