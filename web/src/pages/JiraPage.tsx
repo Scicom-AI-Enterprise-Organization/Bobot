@@ -1,10 +1,11 @@
 import { Badge, Button, ConfirmDialog, EmptyState, FilterChip, Input, Label, PageHeader, SegmentedControl, StatCell, StatStrip, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@aies-application/scicom-design-system/components";
 import { Play, SquareKanban } from "lucide-react";
 import { useState } from "react";
-import { act, ago, api, useApi, usePart, useTab } from "../api";
+import { act, ago, api, runDetail, useApi, usePart, useTab } from "../api";
 import type { PageProps } from "../App";
 import { HandoverSheet, State } from "./AgentsPage";
 import { IssuePage } from "./IssuePage";
+import { plainText } from "./RichText";
 import { JiraConnect, JiraReplies } from "./JiraReplies";
 
 type Issue = { id: number; key: string; title: string; status: string; type: string; priority: string; created?: string; agent?: { task: number | null; session: string; status: string; note: string; why: string } | null; assignee: string; project: string; url: string; updated: number;
@@ -43,10 +44,13 @@ function Issues({ overview, refresh }: PageProps) {
   const [only, setOnly] = useState<Stage | null>(null);
   const { data: link } = useApi<{ connected: boolean }>("/jira/connected", 20000);
   const turn = async (on: boolean) => {
+    setTurning(true);
     if (await act(api("/settings", "PUT", { jira_auto: on })) && on && overview?.settings.autopilot) void act(api("/run/tickets", "POST"));
-    void refresh();
+    await refresh(); setTurning(false);
   };
   const left = ranged.filter((i) => i.mine && !i.closed && !i.agent && !/reject|cancel|declin|duplicate|won.?t/i.test(i.status)).length;
+  const looking = overview?.runs.find((r) => r.job === "tickets" && r.status === "running"), looked = overview?.runs.find((r) => r.job === "tickets");
+  const [turning, setTurning] = useState(false);
   const state = !from ? "Choose a from date first." : auto && !overview?.settings.autopilot ? "Autopilot is off, so nothing starts. Turn it on in Settings."
     : !left ? "Every issue in these dates has been given to an agent. New ones are picked up as they come in."
     : `${left} ${left === 1 ? "issue" : "issues"} in these dates ${left === 1 ? "has" : "have"} no agent yet. ${auto ? "They start when an agent that fits is free" : "Press Start and they go to free agents that fit"}, at most ${most} at a time.`;
@@ -76,8 +80,10 @@ function Issues({ overview, refresh }: PageProps) {
               <div className="min-w-0 flex-1">
                 <h2 className="flex items-center gap-2 font-semibold">Solve my issues by itself <Badge variant={auto ? "good" : "default"} dot>{auto ? "On" : "Off"}</Badge></h2>
                 <p className="mt-1 text-sm text-text-2">{state}</p>
+                {auto && looking && <p className="mt-1 text-sm" role="status"><Badge variant="info" dot>{looking.detail || "Looking at your issues"}</Badge></p>}
+                {auto && !looking && looked && <p className="mt-1 text-sm text-muted-foreground">Last look {ago(looked.ended)}: {runDetail(looked)}</p>}
               </div>
-              {auto ? <Button variant="outline" onClick={() => void turn(false)}>Stop</Button> : <Button disabled={!from} onClick={() => setAsking(true)}><Play />Start</Button>}
+              {auto ? <Button variant="outline" disabled={turning} onClick={() => void turn(false)}>Stop</Button> : <Button disabled={!from || turning} onClick={() => setAsking(true)}><Play />{turning ? "Starting…" : "Start"}</Button>}
             </div>
             <ol className="flex list-decimal flex-col gap-x-8 gap-y-1 pl-5 text-sm text-muted-foreground lg:flex-row lg:flex-wrap">
               <li>Bobot reads your new issues</li><li>An agent fixes each one on its own branch and tests it</li><li>What needs a decision comes to you</li><li>Bobot writes the Jira reply, and you press Post</li>
@@ -102,7 +108,7 @@ function Issues({ overview, refresh }: PageProps) {
                   <a className="block truncate hover:underline" title={i.title} href={`#/jira/${i.key}`}>{i.title.slice(i.key.length + 1)}</a>
                   {i.waiting && (
                     <a className="block truncate text-xs text-primary-text hover:underline" title={i.waiting.text} href={`#/jira/${i.key}`}>
-                      {i.waiting.who} mentioned you: {i.waiting.text}
+                      {i.waiting.who} mentioned you: {plainText(i.waiting.text)}
                     </a>
                   )}
                 </TableCell>

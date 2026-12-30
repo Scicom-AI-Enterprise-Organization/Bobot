@@ -164,8 +164,11 @@ def jira_answers():
     return {"connected": jira.connected(), "issues": answers.listed()}
 
 
-class Post(BaseModel):
+class DraftText(BaseModel):
     text: str
+
+
+class Post(DraftText):
     updated: float
 
 
@@ -180,8 +183,8 @@ def answer_again(key: str):
 
 
 @app.post("/api/jira/answers/{key}/{what}")
-def answer_aside(key: str, what: Literal["posted", "skipped"]):
-    answers.aside(key, what)
+def answer_aside(key: str, what: Literal["posted", "skipped"], body: DraftText | None = None):
+    answers.aside(key, what, body.text if body else "")
     return {"ok": True}
 
 
@@ -294,10 +297,6 @@ def new_draft(body: NewDraft):
         return {"draft": d and d["id"]}
 
     return {"run": jobs.start(f"draft {chat['title'][:40]}", work)}
-
-
-class DraftText(BaseModel):
-    text: str
 
 
 class Approved(DraftText):

@@ -7,7 +7,7 @@ import { ago, useApi, type Work } from "../api";
 import type { PageProps } from "../App";
 import { HandoverSheet, State } from "./AgentsPage";
 import { type Answer, AnswerCard, WAITS } from "./JiraReplies";
-import { RichText } from "./RichText";
+import { plainText, RichText } from "./RichText";
 import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
 
 type Event = { ts: number; kind: string; who: string; text: string; task: number | null };
@@ -102,7 +102,7 @@ function Chart({ i }: { i: Full }) {
   const now = Date.now() / 1000, given = i.work.length ? Math.min(...i.work.map((w) => w.given)) : null;
   const [range, setRange] = useState("all");
   const dots = (kinds: string[], look: string) => i.events.filter((e) => kinds.includes(e.kind)).map((e) => ({ from: e.ts, to: e.ts, look, dot: true,
-    tip: `${e.kind === "raised" ? "Raised" : e.kind === "closed" ? "Closed" : e.kind === "reply" ? "Reply written" : e.kind === "posted" ? "Reply posted" : e.who}, ${when(e.ts)}${e.kind === "comment" ? `: ${e.text.slice(0, 160)}` : ""}` }));
+    tip: `${e.kind === "raised" ? "Raised" : e.kind === "closed" ? "Closed" : e.kind === "reply" ? "Reply written" : e.kind === "posted" ? "Reply posted" : e.who}, ${when(e.ts)}${e.kind === "comment" ? `: ${plainText(e.text).slice(0, 160)}` : ""}` }));
   const jira = dots(["raised", "comment", "closed"], "wait"), reply = dots(["reply", "posted"], "done"), n = i.events.filter((e) => e.kind === "comment").length;
   const rows: Line[] = [{ key: "jira", who: "In Jira", what: "Raised and commented", bars: jira, time: 0, side: n === 1 ? "1 comment" : `${n} comments` }, ...i.work.map((w) => workLine(w, now)),
     ...(reply.length ? [{ key: "reply", who: "Reply", what: i.answer?.status === "posted" ? "Posted" : "Written, not posted", bars: reply, time: 0, side: "" }] : [])];
@@ -131,7 +131,7 @@ function Happened({ e, last }: { e: Event; last: boolean }) {
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2"><span className="font-medium">{title}</span><span className="text-xs text-muted-foreground" title={when(e.ts)}>{Date.now() / 1000 - e.ts < DAY ? ago(e.ts) : when(e.ts)}</span>
           {e.task && <a className="text-xs text-primary-text hover:underline" href={`#/agents/${e.task}`}>card #{e.task}</a>}</div>
-        {e.text && <div className={`mt-0.5 break-words text-text-2 ${all ? "" : "line-clamp-2"}`}>{all ? <RichText text={e.text} /> : e.text}</div>}
+        {e.text && <div className={`mt-0.5 break-words text-text-2 ${all ? "" : "line-clamp-2"}`}>{all ? <RichText text={e.text} /> : plainText(e.text)}</div>}
         {e.text.length > 180 && <button type="button" className="cursor-pointer text-primary-text hover:underline" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}
       </div>
     </li>

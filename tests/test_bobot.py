@@ -1181,3 +1181,32 @@ def test_an_issue_has_its_own_story(home):
     kb.run("UPDATE items SET meta=json_remove(meta,'$.comments')")
     assert issue.one("OPS-7")["comments"] == [{"who": "Ben Tan", "at": "", "text": "still broken: help"}]
     assert issue.one("OPS-8") is None
+
+
+def test_jira_text_keeps_tables_lists_and_links():
+    from bobot.ingest import jira
+    t = lambda text, *marks: {"type": "text", "text": text, "marks": [m if isinstance(m, dict) else {"type": m} for m in marks]}
+    p = lambda *x: {"type": "paragraph", "content": list(x)}
+    row = lambda kind, *x: {"type": "tableRow", "content": [{"type": kind, "content": [p(c)]} for c in x]}
+    item = lambda *x: {"type": "listItem", "content": list(x)}
+    link = {"type": "link", "attrs": {"href": "https://a.example/x"}}
+    doc = {"type": "doc", "content": [
+        {"type": "heading", "content": [t("Samples")]}, p(t("see "), t("this ", "strong"), t("page", link)),
+        {"type": "table", "content": [row("tableHeader", t("Room", "strong"), t("What")), row("tableCell", t("R1"), t("a|b"))]},
+        {"type": "orderedList", "content": [item(p(t("one"))), item(p(t("two")), {"type": "bulletList", "content": [item(p(t("deep")))]})]},
+        {"type": "codeBlock", "content": [t("x = 1")]}]}
+    assert jira.plain(doc) == ("### Samples\nsee **this** [page](https://a.example/x)\n\n| **Room** | What |\n| --- | --- |\n| R1 | a\\|b |\n\n"
+                               "1. one\n2. two\n  - deep\n```\nx = 1\n```\n")
+
+
+def test_bobot_learns_from_a_reply_the_person_changed(home):
+    from bobot import answers, store
+    answers.save("OPS-7", "fixed. ok to close?", "Not live")
+    assert answers._corrected() == ""
+    answers.aside("OPS-7", "posted", "fixed. ok to close?")
+    assert answers._corrected() == ""  # not changed
+    answers.save("OPS-7", "fixed. ok to close?", "Not live")
+    answers.aside("OPS-7", "posted", "we check the accuracy next")
+    row = store.state().one("SELECT * FROM answers")
+    assert row["status"] == "posted" and row["text"] == "we check the accuracy next"
+    assert "ok to close?" in answers._corrected() and "we check the accuracy next" in answers._corrected()

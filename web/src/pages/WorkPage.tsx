@@ -4,7 +4,7 @@ import { useState } from "react";
 import { act, type Agent, ago, api, useApi, useUnsent, type Work } from "../api";
 import { HandoverSheet, State } from "./AgentsPage";
 import { Commands, type Offer, type Ran } from "./Commands";
-import { RichText } from "./RichText";
+import { plainText, RichText } from "./RichText";
 import { spent, worked } from "./WorkChart";
 
 type News = { ts: number; who: string; status: string; text: string };
@@ -73,7 +73,7 @@ function Said({ who, ts, text, mine, fold }: { who: string; ts: number; text: st
   return (
     <li className={`border-l-2 py-1 pl-4 ${mine ? "border-primary" : "border-border"}`}>
       <div className="text-sm"><span className="font-medium">{who}</span> <span className="text-xs text-muted-foreground">{when(ts)}</span></div>
-      {text && <p className={`mt-1 text-sm break-words text-text-2 ${all ? "" : "line-clamp-3"}`}>{all ? <RichText text={text} /> : text}</p>}
+      {text && <div className={`mt-1 text-sm break-words text-text-2 ${all ? "" : "line-clamp-3 whitespace-pre-line"}`}>{all ? <RichText text={text} /> : plainText(text)}</div>}
       {fold && text.length > 240 && <button type="button" className="text-sm text-primary-text hover:underline" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}
     </li>
   );

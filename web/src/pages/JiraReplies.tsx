@@ -6,6 +6,7 @@ import { useState } from "react";
 import { act, ago, api, useApi, useEdit, useUnsent } from "../api";
 import type { PageProps } from "../App";
 import { State } from "./AgentsPage";
+import { plainText } from "./RichText";
 
 export type Answer = { key: string; title: string; url: string; state: string; asked: { who: string; text: string } | null; work: { task: number | null; session: string; status: string } | null;
   text: string; stands: string; status: string; why: string; updated: number; posted: string };
@@ -53,7 +54,7 @@ export function AnswerCard({ a, connected, busy, changed, title }: { a: Answer; 
   const [posting, setPosting] = useState(false);
   const [copied, setCopied] = useState(false);
   const shown = text ?? a.text;
-  const done = async (what: "posted" | "skipped") => { if (await act(api(`/jira/answers/${a.key}/${what}`, "POST"))) setText(null); changed(); };
+  const done = async (what: "posted" | "skipped") => { if (await act(api(`/jira/answers/${a.key}/${what}`, "POST", { text: shown }))) setText(null); changed(); };
   const post = async () => {
     setPosting(true);
     if (await act(api(`/jira/answers/${a.key}/post`, "POST", { text: shown, updated: a.updated }))) setText(null);
@@ -68,7 +69,7 @@ export function AnswerCard({ a, connected, busy, changed, title }: { a: Answer; 
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {a.stands && !title && <p className="text-sm">{a.stands}</p>}
-        {a.asked && <p className="border-l-2 border-border pl-4 text-sm text-text-2"><span className="font-medium">{a.asked.who}</span> {a.asked.text}</p>}
+        {a.asked && <p className="border-l-2 border-border pl-4 text-sm text-text-2"><span className="font-medium">{a.asked.who}</span> {plainText(a.asked.text)}</p>}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`answer-${a.key}`}>Reply</Label>
           <Textarea id={`answer-${a.key}`} value={shown} rows={Math.min(10, Math.max(2, shown.split("\n").length + Math.floor(shown.length / 110)))} readOnly={a.status === "posting"} onChange={(e) => setText(e.target.value)} />

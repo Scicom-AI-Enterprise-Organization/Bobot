@@ -61,7 +61,7 @@ def write(progress=lambda text: None, key: str = "", every: bool = False) -> dic
     before = {i["key"]: (i["answer"] or {}).get("updated") for i in issues}
     text = "\n\n".join(f"Issue {i['key']}\n" + engine.data("issue", (kb.text(i["id"]) or i["title"])[-5000:]) +
                        (f"\nWhat agents that worked on it say, oldest first (now: {i['work']['status']}):\n" + "\n".join(engine.data("result", n[:3500]) for n in (i["work"].get("results") or [i["work"]["note"] or i["work"]["why"]])[-4:]) if i["work"] else "\nNo agent worked on it.") for i in issues)
-    out = engine.ask(f"How the person writes:\n{learn.style_text()}\n\n{text}", ANSWERS, WRITE, ())
+    out = engine.ask(f"How the person writes:\n{learn.style_text()}\n\n{_corrected()}{text}", ANSWERS, WRITE, ())
     got = {a["key"]: a for a in out["answers"]}
     n = 0
     for i in issues:
@@ -75,6 +75,20 @@ def write(progress=lambda text: None, key: str = "", every: bool = False) -> dic
             kept = st.change("UPDATE answers SET text=?,stands=?,status=?,comment=?,updated=?,url='',why='' WHERE key=? AND updated=? AND status NOT IN ('posting','unsure')", *new, before[i["key"]])
         n += bool(wanted and kept)
     return {"written": n}
+
+
+def learn_from(key: str, after: str):
+    """The person changed Bobot's reply: what they made of it shows how the next ones should be."""
+    st, after = store.state(), after.strip()
+    before = st.value("SELECT text FROM answers WHERE key=?", key) or ""
+    if after and before and after != before:
+        st.run("INSERT INTO corrections VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET after=excluded.after, created=excluded.created", key, before, after[:1500], time.time())
+
+
+def _corrected() -> str:
+    rows = store.state().all("SELECT before,after FROM corrections ORDER BY created DESC LIMIT 8")
+    return "" if not rows else ("Replies of yours that the person changed. Learn from what they changed: how sure they sound, what they promise, what they leave out. The facts belong to other issues.\n"
+                                + "\n".join(engine.data("changed", f"You wrote: {r['before']}\nThey made it: {r['after']}") for r in rows) + "\n\n")
 
 
 def listed() -> list[dict]:
@@ -95,6 +109,7 @@ def post(key: str, text: str, updated: float) -> dict:
         raise jira.JiraError("Connect Jira first")
     if key not in {i["key"] for i in _issues()}:
         raise ValueError(f"{key} is not one of your open issues in these dates")
+    learn_from(key, text)
     if not st.change("UPDATE answers SET status='posting', text=?, updated=? WHERE key=? AND updated=? AND status IN ('waiting','failed')", text, time.time(), key, updated):
         raise ValueError("This reply changed meanwhile. Read it again")
 
@@ -112,5 +127,8 @@ def post(key: str, text: str, updated: float) -> dict:
     return {"url": url}
 
 
-def aside(key: str, status: str):
+def aside(key: str, status: str, text: str = ""):
+    if status == "posted" and text.strip():
+        learn_from(key, text)
+        store.state().run("UPDATE answers SET text=? WHERE key=? AND status IN ('waiting','failed','unsure')", text.strip(), key)
     store.state().run("UPDATE answers SET status=?, updated=? WHERE key=? AND status IN ('waiting','failed','unsure')", status, time.time(), key)

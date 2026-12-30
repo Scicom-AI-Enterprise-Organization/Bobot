@@ -89,24 +89,53 @@ def whoami() -> str:
 
 
 def plain(node) -> str:
-    """Atlassian's document format as plain text."""
+    """Atlassian's document format as Markdown, so tables, lists and links stay what they are."""
     if isinstance(node, str):
         return node
     if isinstance(node, list):
         return "".join(plain(n) for n in node)
     if not isinstance(node, dict):
         return ""
-    kind, attrs = node.get("type"), node.get("attrs") or {}
+    kind, attrs, inside = node.get("type"), node.get("attrs") or {}, node.get("content") or []
     if kind == "text":
-        return node.get("text", "")
+        return _marked(node.get("text", ""), node.get("marks") or [])
     if kind == "hardBreak":
         return "\n"
-    if kind in ("mention", "emoji", "status", "inlineCard"):
+    if kind in ("mention", "emoji", "status", "inlineCard", "blockCard"):
         return str(attrs.get("text") or attrs.get("url") or "")
-    inner = plain(node.get("content") or [])
-    if kind == "listItem":
-        return "- " + inner
-    return inner + ("\n" if kind in ("paragraph", "heading", "codeBlock", "tableRow", "blockquote") else " " if kind in ("tableCell", "tableHeader") else "")
+    if kind in ("media", "mediaInline"):
+        return "![]()"
+    if kind == "rule":
+        return "---\n"
+    if kind in ("bulletList", "orderedList"):
+        first = attrs.get("order") or 1
+        return "".join((f"{first + n}. " if kind == "orderedList" else "- ") + plain(item.get("content") or []).strip().replace("\n", "\n  ") + "\n" for n, item in enumerate(inside))
+    if kind == "table":
+        rows = [[plain(c.get("content") or []).strip().replace("|", "\\|") for c in r.get("content") or []] for r in inside]
+        if not rows:
+            return ""
+        return "\n" + "\n".join("| " + " | ".join(r) + " |" for r in [rows[0], ["---"] * len(rows[0]), *rows[1:]]) + "\n\n"
+    inner = plain(inside)
+    if kind == "codeBlock":
+        return f"```\n{inner}\n```\n"
+    if kind == "heading":
+        return f"### {inner}\n"
+    if kind == "blockquote":
+        return "".join(f"> {line}\n" for line in inner.strip().split("\n"))
+    return inner + ("\n" if kind in ("paragraph", "mediaSingle", "mediaGroup") else "")
+
+
+def _marked(text: str, marks: list[dict]) -> str:
+    """Bold, italic, code and links of one piece of text. Spaces at its ends stay outside the marks."""
+    body, kinds = text.strip(), {m.get("type"): m.get("attrs") or {} for m in marks}
+    if not body or not kinds:
+        return text
+    out = f"`{body}`" if "code" in kinds and "`" not in body else body
+    for name, sign in (("em", "_"), ("strong", "**")):
+        out = f"{sign}{out}{sign}" if name in kinds else out
+    if (kinds.get("link") or {}).get("href"):
+        out = f"[{out}]({kinds['link']['href']})" if kinds["link"]["href"] != body else body
+    return text[:len(text) - len(text.lstrip())] + out + text[len(text.rstrip()):]
 
 
 def _mentions(node, me: str) -> bool:
