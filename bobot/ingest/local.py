@@ -77,7 +77,7 @@ def group_of(path: str, root: str) -> str:
 def scan(progress=lambda text: None) -> dict:
     cfg, kb = settings.load(), store.kb("local")
     known = {r["uri"]: (r["id"], r["stamp"], r["grp"]) for r in kb.all("SELECT id,uri,stamp,grp FROM items")}
-    exclude = {str(Path(p).expanduser()) for p in cfg["exclude"]} | {str(settings.HOME), str(Path.home() / "go/pkg")}
+    exclude = {os.path.abspath(Path(p).expanduser()) for p in cfg["exclude"]} | {str(settings.HOME), str(Path.home() / "go/pkg")}
     home = str(Path.home())
     seen, folders, n = set(), {}, {"new": 0, "changed": 0, "gone": 0, "private": 0, "unreadable": 0, "files": 0}
     blocked: list[str] = []
@@ -94,7 +94,7 @@ def scan(progress=lambda text: None) -> dict:
                 kb.put(*job)
         pending.clear()
 
-    for root in (str(Path(r).expanduser()) for r in cfg["roots"]):
+    for root in (os.path.abspath(Path(r).expanduser()) for r in cfg["roots"]):
         if excluded(root):
             continue
         if not os.path.isdir(root):
@@ -159,9 +159,12 @@ def scan(progress=lambda text: None) -> dict:
     with kb.batch():
         relearn = set()
         for path, (item, _, grp) in known.items():
-            if path in hidden or excluded(path):
+            if path in seen:
+                continue
+            private = path in hidden or excluded(path) or privacy.is_private(os.path.relpath(path, home) if path.startswith(home + os.sep) else path, cfg["private_words"])
+            if private:
                 relearn.add(grp)  # what was learned from the project may hold what is private now
-            if path not in seen and not (lost and path.startswith(lost)):
+            if private or not (lost and path.startswith(lost)):
                 kb.drop(item)
                 n["gone"] += 1
         kb.forget_groups(relearn)

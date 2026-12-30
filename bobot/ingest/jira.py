@@ -120,9 +120,9 @@ def sync(progress=lambda text: None) -> dict:
             n += 1
         progress(f"{n} issues")
         before, page = page, out.get("nextPageToken")
-        if not page or out.get("isLast"):
+        if out.get("isLast") or (not page and "isLast" not in out):
             break
-        if page == before:  # do not count as read what was not
-            raise JiraError("Jira keeps sending the same page")
+        if not page or page == before:  # do not count as read what was not
+            raise JiraError("Jira did not give the next page")
     st.set_note("jira_read", started)
     return {"issues": n}

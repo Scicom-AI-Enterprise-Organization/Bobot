@@ -1,5 +1,5 @@
 (() => {
-  const V = 4, S = ms => new Promise(r => setTimeout(r, ms));
+  const V = 5, S = ms => new Promise(r => setTimeout(r, ms));
   const Q = (s, r = document) => [...r.querySelectorAll(s)];
   const txt = e => (e?.innerText || '').replace(/\u200b/g, '').trim();
   const KIND = { OneOnOneChat: 'dm', GroupChat: 'group', MeetingChat: 'meeting', BotChat: 'bot', SelfChat: 'self', Channel: 'channel' };
@@ -63,12 +63,12 @@
     // After the first time, go back to the last message known, however many there are
     const far = () => since ? Math.min(...got.keys()) <= since : got.size >= limit;
     let still = 0;
-    for (let i = 0; i < (since ? 80 : 40) && !far() && still < 3; i++) {
+    for (let i = 0; i < (since ? 80 : 40) && !far() && still < (since ? 6 : 3); i++) {
       const p = pane(); if (!p) break;
       const n = got.size; p.scrollTop = 0; await S(900); grab(got);
       still = got.size === n ? still + 1 : 0;
     }
-    if (since && !far() && still < 3) throw Error('too many new messages to read back');
+    if (since && !far()) throw Error('could not read back to the last known message');
     const messages = [...got.values()].filter(m => m.ts > (since || 0)).sort((a, b) => a.ts - b.ts).slice(since ? 0 : -limit);
     return { ...meta, messages };
   };
@@ -103,7 +103,11 @@
     const seen = () => { const g = new Map(); grab(g); return [...g.values()]; };
     // Yours count too: you may have answered by hand meanwhile
     const newer = () => seen().some(m => m.ts > trigger) && { ok: false, newer: true, error: 'The chat has newer messages than this draft' };
+    // Proof that the end of the chat is on screen: the very message this answers, and nothing after it
+    const end = pane(); if (end) { end.scrollTop = end.scrollHeight; await S(500); }
+    const there = await waitFor(() => newer() || seen().some(m => m.ts === trigger), 8000);
     if (newer()) return newer();
+    if (!there) return { ok: false, error: 'The message this answers is not in the chat now' };
     const box = document.querySelector('[data-tid="ckeditor"][contenteditable="true"]');
     if (!box) return { ok: false, error: 'no composer' };
     if (txt(box)) return { ok: false, error: 'composer holds your unsent text' };

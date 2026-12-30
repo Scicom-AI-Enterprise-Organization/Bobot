@@ -12,15 +12,21 @@ import sys
 PREFIX = "mcp__claude-in-chrome__"
 FREE = {"tabs_context_mcp", "tabs_create_mcp"}
 # Tabs this run may touch: the one it created, and the empty one Chrome opens with a new group
-NEW_TAB = re.compile(r"Tab ID: (\d+)|tabId[\\\": ]+(\d+)[^{}•]{0,60}?chrome://newtab")
+CREATED = re.compile(r'\W*(?:\w+\W+){0,4}?Created new tab\. Tab ID: (\d+)')
+EMPTY = re.compile(r'tabId[\\": ]+(\d+)[^{}•]{0,60}?chrome://newtab')
 
 
 def note_tabs(call: dict, plan: dict) -> None:
     """After a tab was created: remember which tabs are this run's own."""
-    if call.get("tool_name", "") in {PREFIX + t for t in FREE}:
-        found = [a or b for a, b in NEW_TAB.findall(json.dumps(call.get("tool_response"), ensure_ascii=False))]
-        with open(plan["tabs"], "a") as f:
-            f.writelines(t + "\n" for t in found)
+    said, tool = json.dumps(call.get("tool_response"), ensure_ascii=False), call.get("tool_name", "").removeprefix(PREFIX)
+    if tool == "tabs_create_mcp":
+        found = [m.group(1)] if (m := CREATED.match(said)) else []
+    elif tool == "tabs_context_mcp" and not os.path.exists(plan["tabs"]):  # only the first look, before any page has a say
+        found = EMPTY.findall(said)
+    else:
+        return
+    with open(plan["tabs"], "a") as f:
+        f.writelines(t + "\n" for t in found)
 
 
 def own_tab(args: dict, plan: dict) -> bool:

@@ -134,10 +134,12 @@ def draft(chat_id: str, asked: bool = False, step=lambda text: None) -> dict | N
 def _save(chat, trigger, status, text, confidence, why, trace) -> dict:
     st, now = store.state(), time.time()
     with st.batch():
-        st.run("UPDATE drafts SET status='replaced', updated=? WHERE chat=? AND status='waiting' AND trigger_ts<>?", now, chat, trigger)
         old = st.one("SELECT * FROM drafts WHERE chat=? AND trigger_ts=?", chat, trigger)
         if old and old["status"] in ("sending", "sent", "unsure", "checked"):
             return old
+        if status == "waiting" and st.one("SELECT 1 FROM drafts WHERE chat=? AND trigger_ts>? AND status<>'skipped'", chat, trigger):
+            status = "replaced"  # a draft for newer messages is there already
+        st.run("UPDATE drafts SET status='replaced', updated=? WHERE chat=? AND status='waiting' AND trigger_ts<?", now, chat, trigger)
         st.run("INSERT INTO drafts(chat,trigger_ts,status,text,original,confidence,why,trace,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?) "
                "ON CONFLICT(chat,trigger_ts) DO UPDATE SET status=excluded.status,text=excluded.text,original=excluded.original,"
                "confidence=excluded.confidence,why=excluded.why,trace=excluded.trace,updated=excluded.updated",

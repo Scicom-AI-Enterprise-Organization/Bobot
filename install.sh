@@ -53,7 +53,11 @@ fi
 
 mkdir -p "$HOME/.local/bin"
 LINK="$HOME/.local/bin/bobot"
-case "$(readlink "$LINK" || true)" in */.venv/bin/bobot) OURS=1 ;; *) OURS=0 ;; esac
+OURS=0  # a link to this or another copy of Bobot may be replaced, anything else not
+if [ -L "$LINK" ]; then
+  TARGET="$(readlink "$LINK")"
+  if grep -qs '^name = "bobot"' "${TARGET%/.venv/bin/bobot}/pyproject.toml"; then OURS=1; fi
+fi
 if { [ -e "$LINK" ] || [ -L "$LINK" ]; } && [ "$OURS" = 0 ]; then echo "$LINK exists and is not Bobot's. Move it away and run this again." >&2; exit 1; fi
 ln -sfn "$PWD/.venv/bin/bobot" "$LINK"
 if [ "$SERVICE" = 1 ]; then .venv/bin/bobot service on; fi
