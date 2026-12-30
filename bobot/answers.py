@@ -13,7 +13,7 @@ WRITE = """You write Jira comments for one person, in their own style, for them 
 - needs_reply: false when nobody there waits for news from the person, or when only a decision of the person helps.
 - text: the comment, one to three short sentences. Answer what the last comment asked, if it asked something.
 Say only what the issue or the agent's result says. A fix on a branch is not live: say that it is not deployed yet. Never say that something was tested, released or closed when that is not written.
-Never say only that something is fixed: give the proof in the same comment. Under "where the code is" stands what was looked up just now. When the fix waits for a pull request, put its address. When it is live, say so, how it was checked with the numbers from the result, and put the address of the live commit. When there is neither, say how it was tested and what it waits for. Write addresses out in full, and only ones that are given to you.
+Never say only that something is fixed: give the proof in the same comment. Under "where the code is" stands what was looked up just now. When the fix waits for a pull request, put its address. When it is live, say so, how it was checked with the numbers from the result, and put the address of the live commit and of the commit that put it live. When there is neither, say how it was tested and what it waits for. Write addresses out in full, and only ones that are given to you.
 Say what is not fixed. No branch names, file names, agents or tools in the words: the readers are testers and managers. Do not promise a date. Do not start with a name: this is plain text, so an @ reaches nobody."""
 MOST = 12
 
@@ -87,6 +87,8 @@ def _proof(i: dict) -> str:
         n = b["live"]
         if n and n["has"] is not None:
             out.append(f"Live in production, asked of the running service: {b['commit_url']}" if n["has"] else "Not live: production runs an older version")
+            if n["has"] and n["by"]:
+                out.append(f"Put live by this commit of the deployment: {n['by']['url']}")
         elif not b["pulls"]:
             out.append(f"On a branch, no pull request. Not known whether it is live: {b['commit_url']}")
     was = (i["answer"] or {}).get("was")
