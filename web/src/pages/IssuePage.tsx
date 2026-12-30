@@ -8,7 +8,6 @@ import type { PageProps } from "../App";
 import { HandoverSheet, State } from "./AgentsPage";
 import { type Answer, AnswerCard, Correct, WAITS } from "./JiraReplies";
 import { plainText, RichText } from "./RichText";
-import { SayBox } from "./SayBox";
 import { type Clip, Sounds } from "./Sound";
 import { Talk } from "./Talk";
 import type { Branch, Verdict } from "./Steps";
@@ -35,14 +34,9 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
         actions={<><Button variant="outline" asChild><a href={i.url} target="_blank" rel="noreferrer">Open in Jira<ExternalLink /></a></Button><Button variant="outline" onClick={() => setGive(true)}>Hand over</Button></>} />
       <Steps i={i} changed={changed} />
       <Code id={i.key} />
-      <Talk id={i.key} changed={changed} />
+      <Talk id={i.key} changed={changed} agent={i.agent?.task ? { task: i.agent.task, session: i.agent.session, status: i.agent.status, there: !!i.agent.there } : undefined} url={i.url} other={() => setGive(true)} />
       {i.answer?.status === "posted" && i.answer.posted.includes("focusedCommentId") && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1 break-words"><span className="font-medium">Your reply in Jira:</span> {i.answer.text}</span><Correct id={i.key} changed={changed} /></div>}
-      {i.agent?.task ? (
-        <SayBox task={i.agent.task} who={i.agent.session} there={!!i.agent.there} sent={changed} other={() => setGive(true)}
-          hint={i.agent.status === "blocked" ? "Give what it needs, or tell it what to do instead" : i.agent.there === "busy" ? "It is working now. It reads this as soon as it can" : "Tell it what to do next"}
-          ready={[["Fix what is left", `Go on with ${i.key}. Find out what in this issue is still not fixed, fix it on the same branch, test it and push it. Say in the card what is fixed now and what is not. ${i.url}`],
-            ["Find the cause", `${i.key}: find the cause of what is still open, from the calls in the issue. Say what you checked, what the cause is, and how to fix it. ${i.url}`], ["How far are you?", `How far are you with ${i.key}, and what is still open?`]]} />
-      ) : !i.closed && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1">{i.agent?.why || "No agent has this issue yet."}</span><Button onClick={() => setGive(true)}>Give it to an agent</Button></div>}
+      {!i.agent?.task && !i.closed && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1">{i.agent?.why || "No agent has this issue yet."}</span><Button onClick={() => setGive(true)}>Give it to an agent</Button></div>}
       {waits && <AnswerCard a={i.answer!} connected={i.connected} busy={!!overview?.active.includes("answers")} changed={changed} title="The reply that waits for you" />}
       {waits && !i.connected && <p className="text-sm text-muted-foreground">To post from here, <a className="text-primary-text hover:underline" href="#/jira/connect">connect Jira once</a>.</p>}
       <Chart i={i} />

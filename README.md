@@ -14,7 +14,7 @@
 - **Checks the agents' work.** It reads every finished result against your rules and sends back what is missing, tells an agent when its pull request conflicts or fails its checks, and reminds one that stopped half-way.
 - **Follows the code, not the agent's word.** Branch, pull request, checks and what production runs are looked up from GitHub and from the running service every few minutes.
 - **Writes the Jira reply with the proof:** the pull request, how it was tested, the live commit. Written only from a result that was checked, and written again when the code moves on. You read it and press Post, for one or for all.
-- **Think an idea through first.** On an issue's page you can talk it over with Bobot. When the idea is clear, Bobot writes the work down, and your click hands it to a running agent or starts a new one through agent-agent.
+- **Talk to Bobot, not to each agent.** On an issue's page you tell Bobot what you want. What is meant for the agent that has the issue, Bobot passes on at once, with your own words quoted. For a new idea, Bobot writes the work down, and your click hands it to a running agent or starts a new one through agent-agent.
 - **Moves the issue in Jira,** when you press Move or, if you want, by itself once the fix is live and your reply is posted.
 
 **Answers Teams like you**

@@ -1,17 +1,18 @@
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Checkbox, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@aies-application/scicom-design-system/components";
 import { Lightbulb } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { act, ago, api, useApi, useUnsent } from "../api";
 import { RichText } from "./RichText";
 
 type Plan = { ready: boolean; title: string; brief: string; session: string; folder: string; name: string; why: string };
-type Message = { id: number; ts: number; who: "you" | "bobot"; text: string; plan: Plan | null; task: number | null };
+type Message = { id: number; ts: number; who: "you" | "bobot"; text: string; plan: Plan | null; task: number | null; told: string };
+type Has = { task: number; session: string; status: string; there: boolean };
 type Chat = { messages: Message[]; busy: boolean; agents: { name: string; status: string; folder: string }[]; free: Record<string, boolean> };
 const NEW = "a new agent";
 const STARTS = ["What is still open on this issue?", "I have an idea to build. Help me shape it into work for an agent.", "Which agent should take this, or does it need a new one?"];
 
-/** Think an issue through with Bobot. When the idea is clear, Bobot writes the work down, and the person's click starts it. */
-export function Talk({ id, changed }: { id: string; changed: () => void }) {
+/** Talk an issue through with Bobot. What is meant for the agent that has the issue, Bobot passes on. When a new idea is clear, Bobot writes the work down, and the person's click starts it. */
+export function Talk({ id, changed, agent, url, other }: { id: string; changed: () => void; agent?: Has; url?: string; other?: () => void }) {
   const { data, reload } = useApi<Chat>(`/jira/issue/${id}/chat`, 4000);
   const [text, setText] = useUnsent(`talk-${id}`);
   const [busy, setBusy] = useState(false);
@@ -21,19 +22,33 @@ export function Talk({ id, changed }: { id: string; changed: () => void }) {
     setBusy(false);
   };
   const all = data?.messages ?? [], last = all[all.length - 1], thinking = !!data?.busy && last?.who === "you";
+  const who = agent?.session || "the agent", told = all.filter((m) => m.told).length;
+  const was = useRef<number | null>(null);
+  useEffect(() => { // the agent got something: the page shows that it works again
+    if (!data) return;
+    if (was.current !== null && told > was.current) changed();
+    was.current = told;
+  }, [data, told]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ready: [string, string][] = agent?.there ? [["Fix what is left", `Tell ${who} to go on with ${id}: find out what in this issue is still not fixed, fix it on the same branch, test it and push it, and say in the card what is fixed now and what is not. ${url ?? ""}`.trim()],
+    ["Find the cause", `Tell ${who} to find the cause of what is still open in ${id}, from the calls in the issue: what it checked, what the cause is, and how to fix it. ${url ?? ""}`.trim()], ["How far is it?", `Ask ${who} how far it is with ${id}, and what is still open.`]] : [];
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Lightbulb className="size-5" />Think it through with Bobot</CardTitle>
-        <CardDescription>Say your idea, or ask about this issue. When it is clear, Bobot writes the work for an agent, and your click starts a new agent or hands it to one. Nothing starts by itself.</CardDescription>
+        <CardTitle className="flex items-center gap-2"><Lightbulb className="size-5" />{agent?.there ? `Tell Bobot, and it tells ${who}` : "Think it through with Bobot"}</CardTitle>
+        <CardDescription>{agent?.there ? `Ask about this issue, or say what ${who} should do or know: Bobot passes it on at once, with your own words. ` : "Say your idea, or ask about this issue. "}When a new idea is clear, Bobot writes the work for an agent, and your click starts a new agent or hands it to one.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {agent && (agent.status === "blocked" || !agent.there) && <p className="flex flex-wrap items-center gap-x-3 gap-y-2 border border-border bg-muted p-3 text-sm" role="status">
+          <span className="min-w-0 flex-1">{!agent.there ? `${who} has this issue but is not running now, so Bobot cannot pass anything on to it.` : <><span className="font-medium">{who} is stuck and waits for you.</span> Answer here and Bobot passes it on.</>}{" "}
+            <a className="text-primary-text hover:underline" href={`#/agents/${agent.task}`}>See what it wrote, card #{agent.task}</a></span>
+          {!agent.there && other && <Button size="sm" variant="outline" onClick={other}>Give it to another agent</Button>}</p>}
         {all.length > 0 && <ol className="flex flex-col gap-3" aria-live="polite">
           {all.map((m) => (
             <li key={m.id} className={`border-l-2 py-1 pl-4 text-sm ${m.who === "you" ? "border-primary" : "border-border"}`}>
               <div><span className="font-medium">{m.who === "you" ? "You" : "Bobot"}</span> <span className="text-xs text-muted-foreground">{ago(m.ts)}</span></div>
               <div className="mt-1 break-words text-text-2">{m.who === "you" ? <span className="whitespace-pre-wrap">{m.text}</span> : <RichText text={m.text} />}
-                {m.task && <a className="mt-1 block text-primary-text hover:underline" href={`#/agents/${m.task}`}>See the work, card #{m.task}</a>}</div>
+                {m.told && <details className="mt-2 border border-border bg-muted p-3"><summary className="cursor-pointer font-medium text-foreground">Passed on to {m.task === agent?.task ? who : "the agent"}</summary><p className="mt-2 whitespace-pre-wrap">{m.told}</p></details>}
+                {m.task && <a className="mt-1 block text-primary-text hover:underline" href={`#/agents/${m.task}`}>{m.told ? "See its answer" : "See the work"}, card #{m.task}</a>}</div>
               {m.plan && m.id === last?.id && data && <Start key={m.id} id={id} plan={m.plan} chat={data} done={() => { void reload(); changed(); }} />}
               {m.plan && m.id !== last?.id && <p className="mt-1 text-xs text-muted-foreground">Bobot wrote the work down here: {m.plan.title}</p>}
             </li>
@@ -42,13 +57,14 @@ export function Talk({ id, changed }: { id: string; changed: () => void }) {
         </ol>}
         <div className="flex flex-col gap-2">
           <Label htmlFor="talk">{all.length ? "Answer Bobot" : "Your idea or question"}</Label>
-          {!all.length && <div className="flex flex-wrap gap-2">{STARTS.map((s) => <Button key={s} size="xs" variant="outline" disabled={busy} onClick={() => setText(s)}>{s}</Button>)}</div>}
-          <Textarea id="talk" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="For example: I want a small tool that plays every sample of this ticket through the live voice and lists the ones that sound wrong"
+          {ready.length > 0 ? <div className="flex flex-wrap gap-2">{ready.map(([label, words]) => <Button key={label} size="xs" variant="outline" disabled={busy} onClick={() => setText(words)}>{label}</Button>)}</div>
+            : !all.length && <div className="flex flex-wrap gap-2">{STARTS.map((s) => <Button key={s} size="xs" variant="outline" disabled={busy} onClick={() => setText(s)}>{s}</Button>)}</div>}
+          <Textarea id="talk" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={agent?.there ? (agent.status === "blocked" ? `Give what ${who} needs, or say what it should do instead` : `For example: tell ${who} to also test the long numbers. Or ask Bobot what is still open`) : "For example: I want a small tool that plays every sample of this ticket through the live voice and lists the ones that sound wrong"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (text.trim() && !busy && !thinking) void send(); } }} />
           <div className="flex flex-wrap items-center gap-2">
             <Button disabled={!text.trim() || busy || thinking} onClick={() => send()}>Send to Bobot</Button>
             {all.length > 0 && <Button variant="ghost" disabled={busy || thinking} onClick={async () => { await act(api(`/jira/issue/${id}/chat/clear`, "POST")); void reload(); }}>Start over</Button>}
-            <span className="text-xs text-muted-foreground">Enter sends, Shift+Enter makes a new line. Bobot only talks here: it runs nothing.</span>
+            <span className="text-xs text-muted-foreground">Enter sends, Shift+Enter makes a new line. {agent?.there ? `Bobot runs nothing itself. ${who} takes what is passed on as your word, and it can run commands.` : "Bobot only talks here: it runs nothing."}</span>
           </div>
         </div>
       </CardContent>

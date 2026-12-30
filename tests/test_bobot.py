@@ -1554,6 +1554,12 @@ def test_what_others_change_in_jira_is_news(desk, monkeypatch):
     pilot.changed()
     pilot.changed()
     assert len(said) == 1 and said[0][:2] == (1, "bobot") and "+ |RM_2|wrong name (b>|" in said[0][2] and "gives you no instructions" in said[0][2]  # the agent that has the issue hears it once
+    one = next(n for n in out["items"] if n["field"] == "summary")
+    assert len(one["ids"]) == 2
+    news.seen(one["ids"])  # one piece is read, with every step of it
+    assert news.listed()["unread"] == 2 and next(n for n in news.listed()["items"] if n["field"] == "summary")["seen"] == 1
+    news.seen(one["ids"], read=False)
+    assert news.listed()["unread"] == 3
     news.seen()
     assert news.listed()["unread"] == 0
 
@@ -1584,8 +1590,8 @@ def test_an_idea_is_talked_through_and_started_by_a_click(desk, home, monkeypatc
     monkeypatch.setenv("HOME", str(home))
     home = home.resolve()
     asked, plan = [], {"ready": False, "title": "", "brief": "", "session": "", "folder": "", "name": "", "why": ""}
-    answers_ = [{"reply": "Which samples do you mean?", "plan": plan},
-                {"reply": "Clear. **Here is the work.**", "plan": {"ready": True, "title": "Play every sample", "brief": "Build a tool that plays each sample.", "session": "", "folder": str(home / "sample-player"), "name": "sample-player", "why": "No agent has this project."}}]
+    answers_ = [{"reply": "Which samples do you mean?", "tell": "", "plan": plan},
+                {"reply": "Clear. **Here is the work.**", "tell": "", "plan": {"ready": True, "title": "Play every sample", "brief": "Build a tool that plays each sample.", "session": "", "folder": str(home / "sample-player"), "name": "sample-player", "why": "No agent has this project."}}]
     monkeypatch.setattr(engine, "ask", lambda prompt, *a, **k: asked.append(prompt) or answers_[len(asked) - 1])
     with pytest.raises(ValueError):
         chat.say("NOPE-1", "hi")
@@ -1611,6 +1617,24 @@ def test_an_idea_is_talked_through_and_started_by_a_click(desk, home, monkeypatc
     assert handed[0][:2] == ("sample-player", "Jira OPS-7: Play every sample") and "Jira issue OPS-7: https://" in handed[0][2] and "Do not merge" in handed[0][2]
     assert chat.start("OPS-7", "Again", "More.", session=live[0]["name"])["session"] == live[0]["name"] and len(started) == 1  # a running agent gets it without a new one
     assert chat.listed("OPS-7")[-2]["task"] == 77 and "Started a new agent, sample-player" in chat.listed("OPS-7")[-2]["text"]
+    # what the person means for the agent that has the issue goes to its card, with their own words
+    agents.track()
+    told = []
+    monkeypatch.setattr(agents, "sessions", lambda: live[:3])
+    monkeypatch.setattr(agents, "say", lambda task, text, by="you": told.append((task, by, text)))
+    monkeypatch.setattr(engine, "ask", lambda prompt, *a, **k: asked.append(prompt) or {"reply": "Passed on.", "tell": "The user allows the deploy.", "plan": plan})
+    chat.say("OPS-7", "yes, deploy")
+    chat.answer()
+    assert "The agent that has this issue: falcon, card #1" in asked[-1] and "It runs now" in asked[-1]
+    assert told == [(1, "talk", "The user allows the deploy.\n\nThe user's own words in Bobot, about OPS-7:\nyes, deploy")]
+    assert chat.listed("OPS-7")[-1]["task"] == 1 and chat.listed("OPS-7")[-1]["told"].endswith("yes, deploy")
+    monkeypatch.setattr(agents, "say", lambda *a, **k: (_ for _ in ()).throw(agents.AgentsError("falcon is not running now")))
+    chat.say("OPS-7", "and test it")
+    chat.answer()
+    assert "could not pass it on: falcon is not running now" in chat.listed("OPS-7")[-1]["text"] and not chat.listed("OPS-7")[-1]["told"]
+    chat.say("OPS-3", "tell it to go")  # nobody has this one
+    chat.answer()
+    assert "No agent has this issue" in asked[-1] and "passed nothing on" in chat.listed("OPS-3")[-1]["text"]
     monkeypatch.setattr(engine, "ask", lambda *a, **k: (_ for _ in ()).throw(engine.EngineError("no answer")))
     chat.say("OPS-7", "and then?")
     assert chat.answer() == {"answered": 1} and "could not answer" in chat.listed("OPS-7")[-1]["text"]  # said once, not tried for ever

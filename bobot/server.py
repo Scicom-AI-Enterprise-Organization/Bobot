@@ -204,9 +204,15 @@ def news_list():
     return news.listed()
 
 
+class Seen(BaseModel):
+    ids: list[int] | None = None
+    read: bool = True
+
+
 @app.post("/api/news/seen")
-def news_seen():
-    news.seen()
+def news_seen(body: Seen | None = None):
+    """Everything is read, or only the pieces named. `read` false makes them new again."""
+    news.seen(body.ids if body else None, body.read if body else True)
     return {"ok": True}
 
 
