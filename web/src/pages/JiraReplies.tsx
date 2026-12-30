@@ -42,6 +42,7 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
                 <div className="min-w-0 flex-1"><a className="font-medium text-primary-text hover:underline" href={`#/jira/${a.key}`}>{a.title}</a>{a.stands && <p className="text-text-2">{a.stands}</p>}</div>
                 {a.work && <State s={a.work.status} />}
                 <Badge variant={a.status === "posted" ? "good" : "default"} dot>{a.status === "posted" ? `Replied ${ago(a.updated)}` : a.status === "skipped" ? "Put aside" : a.updated ? "No reply needed" : "Not written yet"}</Badge>
+                {a.status === "posted" && <a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={a.posted || a.url} target="_blank" rel="noreferrer">See it in Jira<ExternalLink className="size-3" /></a>}
                 <Button size="xs" variant="ghost" disabled={busy} onClick={async () => { await act(api(`/jira/answers/${a.key}/again`, "POST")); changed(); }}>Write a reply</Button>
               </li>
             ))}

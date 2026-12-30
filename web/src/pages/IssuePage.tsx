@@ -43,7 +43,7 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
       <div className="grid items-start gap-page-gap lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>What happened</CardTitle></CardHeader>
-          <CardContent><ol className="flex flex-col">{[...i.events].reverse().map((e, n) => <Happened key={`${e.ts}${e.kind}${n}`} e={e} last={n === i.events.length - 1} />)}</ol></CardContent>
+          <CardContent><ol className="flex flex-col">{[...i.events].reverse().map((e, n) => <Happened key={`${e.ts}${e.kind}${n}`} link={e.kind === "posted" ? i.answer?.posted || i.url : undefined} e={e} last={n === i.events.length - 1} />)}</ol></CardContent>
         </Card>
         <Card>
           <CardHeader><CardTitle>What Jira says</CardTitle></CardHeader>
@@ -63,7 +63,8 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
   );
 }
 
-type Step = { name: string; look: "done" | "now" | "you" | "later" | "skip"; text: string };
+type Step = { name: string; look: "done" | "now" | "you" | "later" | "skip"; text: string; link?: string };
+const SeeIt = ({ url }: { url: string }) => <a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={url} target="_blank" rel="noreferrer">See it in Jira<ExternalLink className="size-3" /></a>;
 function steps(i: Full): Step[] {
   const a = i.agent?.status ?? "", r = i.answer?.status ?? "", w = i.work, last = w[w.length - 1];
   const working = a === "todo" || a === "doing", stuck = a === "blocked" || a === "person", written = !!i.answer?.text && r !== "none", posted = r === "posted";
@@ -75,7 +76,7 @@ function steps(i: Full): Step[] {
       : stuck && w.length ? { name: "Agent is stuck", look: "you", text: "It needs you" }
       : { name: "Work finished", look: a === "done" ? "done" : written ? "skip" : "later", text: a === "done" ? `After ${spent(total)}` : written ? "No agent work" : "Not yet" },
     { name: "Reply written", look: written ? "done" : "later", text: written ? when(i.answer!.updated) : r === "none" && i.answer?.updated ? "No reply needed" : "Not yet" },
-    { name: "Reply posted", look: posted ? "done" : written && WAITS.includes(r) ? "you" : "later", text: posted ? when(i.answer!.updated) : r === "skipped" ? "You put it aside" : written ? "Waits for your click" : "Not yet" },
+    { name: "Reply posted", look: posted ? "done" : written && WAITS.includes(r) ? "you" : "later", link: posted ? i.answer!.posted || i.url : undefined, text: posted ? when(i.answer!.updated) : r === "skipped" ? "You put it aside" : written ? "Waits for your click" : "Not yet" },
   ];
 }
 const DOT = { done: "border-good-fill bg-good-fill text-white", now: "border-primary bg-primary text-white", you: "border-warn-fill bg-warn-fill text-white", later: "border-border bg-card", skip: "border-border bg-muted text-muted-foreground" };
@@ -94,7 +95,7 @@ function Steps({ i }: { i: Full }) {
               <span aria-hidden className={`relative grid size-6 shrink-0 place-items-center rounded-full border-2 ${DOT[s.look]}`}>
                 {s.look === "done" ? <Check className="size-3.5" /> : s.look === "you" ? <Hand className="size-3.5" /> : s.look === "skip" ? <Minus className="size-3.5" /> : s.look === "now" ? <span className="size-2 animate-pulse rounded-full bg-white" /> : null}
               </span>
-              <span className="min-w-0 text-sm"><span className={`block ${s.look === "later" || s.look === "skip" ? "text-muted-foreground" : "font-medium"}`}>{s.name}<span className="sr-only">: {SAID[s.look]}</span></span><span className="block text-xs text-muted-foreground">{s.text}</span></span>
+              <span className="min-w-0 text-sm"><span className={`block ${s.look === "later" || s.look === "skip" ? "text-muted-foreground" : "font-medium"}`}>{s.name}<span className="sr-only">: {SAID[s.look]}</span></span><span className="block text-xs text-muted-foreground">{s.text}</span>{s.link && <span className="block text-xs"><SeeIt url={s.link} /></span>}</span>
             </li>
           ))}
         </ol>
@@ -128,7 +129,7 @@ function Chart({ i }: { i: Full }) {
 const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent is stuck", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira" };
 const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-bad-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill" };
 
-function Happened({ e, last }: { e: Event; last: boolean }) {
+function Happened({ e, last, link }: { e: Event; last: boolean; link?: string }) {
   const [all, setAll] = useState(false);
   const title = e.kind === "comment" ? `${e.who} commented` : e.kind === "given" ? `Given to ${e.who}` : ["started", "stuck", "finished", "note"].includes(e.kind) ? `${e.who} ${{ started: "started", stuck: "is stuck", finished: "finished", note: "wrote" }[e.kind]}` : TITLE[e.kind];
   return (
@@ -137,7 +138,7 @@ function Happened({ e, last }: { e: Event; last: boolean }) {
       <span aria-hidden className={`relative mt-1.5 size-2.5 shrink-0 rounded-full ${COLOR[e.kind] ?? "bg-muted-foreground"}`} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2"><span className="font-medium">{title}</span><span className="text-xs text-muted-foreground" title={when(e.ts)}>{Date.now() / 1000 - e.ts < DAY ? ago(e.ts) : when(e.ts)}</span>
-          {e.task && <a className="text-xs text-primary-text hover:underline" href={`#/agents/${e.task}`}>card #{e.task}</a>}</div>
+          {e.task && <a className="text-xs text-primary-text hover:underline" href={`#/agents/${e.task}`}>card #{e.task}</a>}{link && <span className="text-xs"><SeeIt url={link} /></span>}</div>
         {e.text && <div className={`mt-0.5 break-words text-text-2 ${all ? "" : "line-clamp-2"}`}>{all ? <RichText text={e.text} /> : plainText(e.text)}</div>}
         {e.text.length > 180 && <button type="button" className="cursor-pointer text-primary-text hover:underline" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}
       </div>

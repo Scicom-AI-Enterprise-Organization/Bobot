@@ -9,7 +9,7 @@ import { plainText } from "./RichText";
 import { JiraConnect, JiraReplies } from "./JiraReplies";
 
 type Issue = { id: number; key: string; title: string; status: string; type: string; priority: string; created?: string; agent?: { task: number | null; session: string; status: string; note: string; why: string } | null; assignee: string; project: string; url: string; updated: number;
-  mine?: boolean; closed?: boolean; waiting?: { who: string; text: string; id: string } | null; answer?: { status: string; stands: string } | null };
+  mine?: boolean; closed?: boolean; waiting?: { who: string; text: string; id: string } | null; answer?: { status: string; stands: string; url: string } | null };
 type Stage = "new" | "working" | "you" | "reply" | "done";
 /** Where one issue stands with Bobot. Exactly one of these. */
 const stage = (i: Issue): Stage => {
@@ -119,6 +119,7 @@ function Issues({ overview, refresh, connecting }: PageProps & { connecting: boo
                     : <div className="mt-1 text-xs whitespace-normal text-text-2">{i.agent.why}</div>}</>}
                   {i.answer?.stands && <p className="mt-1 line-clamp-3 text-xs text-text-2" title={i.answer.stands}>{i.answer.stands}</p>}
                   {stage(i) === "reply" && <a className="mt-1 block text-xs text-primary-text hover:underline" href={`#/jira/${i.key}`}>Read the reply and post it</a>}
+                  {i.answer?.status === "posted" && <a className="mt-1 block text-xs text-primary-text hover:underline" href={i.answer.url || i.url} target="_blank" rel="noreferrer">Reply posted, see it in Jira</a>}
                   {stage(i) === "new" && !i.answer?.stands && <span className="text-xs text-muted-foreground">Nothing yet</span>}
                 </TableCell>
                 {view !== "mine" && <TableCell>{i.assignee || "Nobody"}</TableCell>}

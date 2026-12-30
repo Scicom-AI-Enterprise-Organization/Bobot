@@ -141,7 +141,7 @@ def folders(parent: str = ""):
 
 @app.get("/api/jira")
 def issues():
-    work, said = tickets.progress(), {r["key"]: {"status": r["status"], "stands": r["stands"]} for r in store.state().all("SELECT key,status,stands FROM answers")}
+    work, said = tickets.progress(), {r["key"]: {"status": r["status"], "stands": r["stands"], "url": r["url"]} for r in store.state().all("SELECT key,status,stands,url FROM answers")}
     return [{**(m := json.loads(r["meta"])), "comments": None, "id": r["id"], "title": r["title"], "updated": r["mtime"], "agent": work.get(m.get("key")), "answer": said.get(m.get("key"))}
             for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC LIMIT 1000")]
 
