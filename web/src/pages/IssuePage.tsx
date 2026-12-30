@@ -50,7 +50,9 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
         <TabsContent value="now" className={`grid items-start gap-page-gap pt-4 ${side ? "xl:grid-cols-2" : ""}`}>
       <Talk id={i.key} changed={changed} agent={i.agent?.task ? { task: i.agent.task, session: i.agent.session, status: i.agent.status, there: !!i.agent.there } : undefined} url={i.url} other={() => setGive(true)} />
       {side && <div className="flex flex-col gap-page-gap">
-      {posted && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1 break-words"><span className="font-medium">Your reply in Jira:</span> {i.answer?.text}</span><Correct id={i.key} changed={changed} /></div>}
+      {posted && <div className="flex flex-col gap-2 border border-border bg-card p-4 text-sm">
+        <div className="flex flex-wrap items-center gap-3"><span className="font-medium">Your reply in Jira</span><SeeIt url={i.answer!.posted} /><span className="ml-auto"><Correct id={i.key} changed={changed} /></span></div>
+        <div className="min-w-0 break-words text-text-2"><RichText text={i.answer?.text ?? ""} /></div></div>}
       {alone && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1">{i.agent?.why || "No agent has this issue yet."}</span><Button onClick={() => setGive(true)}>Give it to an agent</Button></div>}
       {waits && <AnswerCard a={i.answer!} connected={i.connected} busy={!!overview?.active.includes("answers")} changed={changed} title="The reply that waits for you" />}
       {waits && !i.connected && <p className="text-sm text-muted-foreground">To post from here, <a className="text-primary-text hover:underline" href="#/jira/connect">connect Jira once</a>.</p>}
