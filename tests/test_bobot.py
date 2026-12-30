@@ -965,6 +965,7 @@ def test_jira_replies_wait_for_the_person(desk, monkeypatch):
     monkeypatch.setattr(jira, "comment", lambda k, t: posted.append((k, t)) or "https://a/1")
     with pytest.raises(ValueError):
         answers.post("OPS-7", "hi", old - 1)  # not the version that was shown
+    assert answers._corrected() == ""  # refused, so nothing to learn from
     assert answers.post("OPS-7", " fixed ", old)["url"] and posted == [("OPS-7", "fixed")]
     with pytest.raises(ValueError):
         answers.post("OPS-7", "fixed", old)

@@ -1,9 +1,9 @@
 import {
-  Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, EmptyState, Input, Label, Textarea,
+  Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Checkbox, EmptyState, Input, Label, Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, Textarea,
 } from "@aies-application/scicom-design-system/components";
 import { ExternalLink, Inbox, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { act, ago, api, useApi, useEdit, useUnsent } from "../api";
+import { act, ago, api, forget, unsent, useApi, useEdit, useUnsent } from "../api";
 import type { PageProps } from "../App";
 import { State } from "./AgentsPage";
 import { plainText } from "./RichText";
@@ -17,17 +17,20 @@ const copy = async (text: string) => { await navigator.clipboard.writeText(text)
 /** Every issue in the chosen dates: where it stands, and the reply that waits for the person's click. */
 export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | "refresh">) {
   const { data, reload } = useApi<Answers>("/jira/answers", 5000);
+  const [all, setAll] = useState<Ready[] | null>(null);
   const changed = () => { void reload(); void refresh(); };
   if (!data) return null;
   const waiting = data.issues.filter((i) => WAITS.includes(i.status)), rest = data.issues.filter((i) => !WAITS.includes(i.status));
-  const busy = !!overview?.active.includes("answers");
+  const busy = !!overview?.active.includes("answers"), ready = waiting.filter((a) => a.status === "waiting" || a.status === "failed");
   return (
     <div className="flex flex-col gap-4">
       {!data.connected && <JiraConnect overview={overview} done={changed} />}
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <span>Nothing is posted until you press Post. New replies are written when an agent finishes or someone mentions you.</span>
-        <Button className="ml-auto" size="sm" variant="outline" disabled={busy || !overview?.settings.jira_from} onClick={async () => { await act(api("/run/answers", "POST")); changed(); }}>{busy ? "Writing…" : "Write missing replies"}</Button>
+        <Button className="ml-auto" size="sm" variant="outline" disabled={busy || !overview?.settings.jira_from} onClick={async () => { await act(api("/run/answers", "POST")); changed(); }}>{busy ? "Writing…" : "Draft missing replies"}</Button>
+        {ready.length > 1 && <Button size="sm" onClick={() => setAll(ready.map((a) => ({ key: a.key, title: a.title, updated: a.updated, text: unsent(`jira-${a.key}`) ?? a.text, working: ["todo", "doing"].includes(a.work?.status ?? "") })))}>Post all {ready.length}</Button>}
       </div>
+      {all && <PostAll list={all} connected={data.connected} changed={changed} onClose={() => setAll(null)} />}
       {waiting.length === 0 && <EmptyState icon={<Inbox />} title="No replies waiting">{overview?.settings.jira_from ? "Everything in these dates is answered." : "Choose a from date first."}</EmptyState>}
       {waiting.map((a) => <AnswerCard key={a.key} a={a} connected={data.connected} busy={busy} changed={changed} />)}
       {rest.length > 0 && (
@@ -46,6 +49,57 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
         </section>
       )}
     </div>
+  );
+}
+
+type Ready = { key: string; title: string; text: string; updated: number; working: boolean };
+
+/** Every reply as it will be posted. The list is taken when it opens: what the person reads is what goes out, and a reply that changed since is refused. */
+function PostAll({ list, connected, changed, onClose }: { list: Ready[]; connected: boolean; changed: () => void; onClose: () => void }) {
+  const [on, setOn] = useState(() => new Set(list.filter((r) => !r.working && r.text.trim()).map((r) => r.key)));
+  const [was, setWas] = useState<Record<string, string>>({}); // "" is on its way, "ok" is posted, anything else is why not
+  const [busy, setBusy] = useState(false);
+  const todo = list.filter((r) => on.has(r.key) && was[r.key] !== "ok"), done = Object.values(was).filter((w) => w === "ok").length;
+  const post = async () => {
+    setBusy(true);
+    for (const r of todo) { // one after the other. The first that fails stops the rest: the next would most likely fail too
+      setWas((w) => ({ ...w, [r.key]: "" }));
+      try {
+        await api(`/jira/answers/${r.key}/post`, "POST", { text: r.text, updated: r.updated });
+        forget(`jira-${r.key}`);
+        setWas((w) => ({ ...w, [r.key]: "ok" }));
+      } catch (e) {
+        setWas((w) => ({ ...w, [r.key]: (e as Error).message }));
+        break;
+      }
+    }
+    setBusy(false); changed();
+  };
+  const failed = Object.values(was).some((w) => w && w !== "ok");
+  return (
+    <Sheet open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
+      <SheetContent className="sm:max-w-2xl">
+        <SheetHeader><SheetTitle>Post these replies in Jira</SheetTitle><SheetDescription>They go out in your name, exactly as they stand here. Untick what should wait. To change one, close this and edit it in the list.</SheetDescription></SheetHeader>
+        <ul className="flex flex-1 flex-col divide-y divide-border overflow-auto px-6">
+          {list.map((r) => (
+            <li key={r.key} className="flex gap-3 py-4 text-sm">
+              <Checkbox id={`post-${r.key}`} className="mt-0.5" checked={on.has(r.key)} disabled={busy || r.key in was || !r.text.trim()} onCheckedChange={(c) => setOn((s) => { const n = new Set(s); if (c) n.add(r.key); else n.delete(r.key); return n; })} />
+              <div className="min-w-0 flex-1">
+                <label htmlFor={`post-${r.key}`} className="font-medium">{r.title}</label>
+                <p className="mt-1 break-words whitespace-pre-wrap text-text-2">{r.text}</p>
+                {r.working && !(r.key in was) && <Badge className="mt-2" variant="warn" dot>An agent still works on this. The reply may change</Badge>}
+                {r.key in was && <p className="mt-2" role="status">{was[r.key] === "" ? <Badge variant="info" dot>Posting</Badge> : was[r.key] === "ok" ? <Badge variant="good" dot>Posted</Badge> : <><Badge variant="bad" dot>Stopped here</Badge> {was[r.key]}</>}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <SheetFooter>
+          {!connected && <span className="mr-auto self-center text-sm text-muted-foreground">Connect Jira first, with the form on this page.</span>}
+          <Button variant="ghost" disabled={busy} onClick={onClose}>{done ? "Close" : "Cancel"}</Button>
+          {!failed && !(done && !todo.length) && <Button disabled={!connected || busy || !todo.length} onClick={post}>{busy ? `Posting ${done + 1} of ${done + todo.length}…` : `Post ${todo.length} ${todo.length === 1 ? "reply" : "replies"}`}</Button>}
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   );
 }
 

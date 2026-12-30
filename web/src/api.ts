@@ -105,6 +105,10 @@ export function useEdit(name: string): [string | null, (text: string | null) => 
   return [text, (t) => { setText(t); if (t !== null) localStorage.setItem(key, t); else localStorage.removeItem(key); }];
 }
 
+/** The same, for many at once: read when a list opens, forgotten when it was sent. */
+export const unsent = (name: string) => localStorage.getItem(`bobot-unsent-${name}`);
+export const forget = (name: string) => localStorage.removeItem(`bobot-unsent-${name}`);
+
 /** What follows the page in the address: 315 in #/agents/315. */
 export function usePart(): string {
   const read = () => location.hash.split("/")[2] ?? "";

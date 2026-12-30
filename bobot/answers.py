@@ -77,12 +77,15 @@ def write(progress=lambda text: None, key: str = "", every: bool = False) -> dic
     return {"written": n}
 
 
-def learn_from(key: str, after: str):
+def _text(key: str) -> str:
+    return store.state().value("SELECT text FROM answers WHERE key=?", key) or ""
+
+
+def learn_from(key: str, before: str, after: str):
     """The person changed Bobot's reply: what they made of it shows how the next ones should be."""
-    st, after = store.state(), after.strip()
-    before = st.value("SELECT text FROM answers WHERE key=?", key) or ""
+    after = after.strip()
     if after and before and after != before:
-        st.run("INSERT INTO corrections VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET after=excluded.after, created=excluded.created", key, before, after[:1500], time.time())
+        store.state().run("INSERT INTO corrections VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET after=excluded.after, created=excluded.created", key, before, after[:1500], time.time())
 
 
 def _corrected() -> str:
@@ -109,9 +112,10 @@ def post(key: str, text: str, updated: float) -> dict:
         raise jira.JiraError("Connect Jira first")
     if key not in {i["key"] for i in _issues()}:
         raise ValueError(f"{key} is not one of your open issues in these dates")
-    learn_from(key, text)
+    before = _text(key)
     if not st.change("UPDATE answers SET status='posting', text=?, updated=? WHERE key=? AND updated=? AND status IN ('waiting','failed')", text, time.time(), key, updated):
         raise ValueError("This reply changed meanwhile. Read it again")
+    learn_from(key, before, text)
 
     def end(status, url="", why=""):
         st.run("UPDATE answers SET status=?, url=?, why=?, updated=? WHERE key=? AND status='posting'", status, url, why, time.time(), key)
@@ -129,6 +133,6 @@ def post(key: str, text: str, updated: float) -> dict:
 
 def aside(key: str, status: str, text: str = ""):
     if status == "posted" and text.strip():
-        learn_from(key, text)
+        learn_from(key, _text(key), text)
         store.state().run("UPDATE answers SET text=? WHERE key=? AND status IN ('waiting','failed','unsure')", text.strip(), key)
     store.state().run("UPDATE answers SET status=?, updated=? WHERE key=? AND status IN ('waiting','failed','unsure')", status, time.time(), key)

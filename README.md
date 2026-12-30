@@ -8,6 +8,7 @@ An agent that runs on your own computer, learns how you work and write, and draf
 - **Shows who works for it:** a timeline of the agents, what each one does for Bobot, since when and for how long.
 - **Shows your work in numbers:** when you are active, who asks and answers the most, and how long your Jira issues take.
 - **A page for each Jira issue:** how far it is, a timeline of comments and agents' work, and the reply that waits for you.
+- **Post all Jira replies at once**, after you read them in one list.
 - **An inbox for replies:** every chat once, with what is unread, what waits for you and what was sent, and the conversation next to it.
 - **Commands for you:** when an agent needs you to run something, its page shows the command and the script, and a Run button.
 - **Your rules:** what you always want goes on the Rules page, and every agent gets it with its work.
