@@ -1069,6 +1069,19 @@ def test_the_code_of_an_issue_is_looked_up(home, monkeypatch, tmp_path):
     code._seen.clear()
     st.run("INSERT INTO work VALUES(11,'falcon','Jira OPS-7: why','done','Not caused in this code.',5,5,6)")
     assert [b["branch"] for b in code.of([9, 10, 11])] == ["fix/api"] and code.of([9, 11]) == []  # a newest card without code keeps only what has a pull request
+    # A commit the newest card links to, from a repository that is in no folder here: GitHub says its branch and whether production has it
+    code._seen.clear()
+    st.run("INSERT INTO work VALUES(12,'falcon','Jira OPS-7: voice','blocked','Fix: https://github.com/team/old-name/commit/" + "c" * 40 + "',7,7,8)")
+    st.set_note("live_checks", {"team/voice": {"command": ["echo", "image:" + "d" * 40], "find": "image:([0-9a-f]+)"}})
+    asked = []
+
+    def gh(*a):
+        asked.append(a[1])
+        return {"repos/team/old-name": {"full_name": "team/voice"}, f"repos/team/voice/commits/{'c' * 40}/branches-where-head": [{"name": "main"}, {"name": "fix/vowel"}],
+                f"repos/team/voice/compare/{'c' * 40}...{'d' * 40}": {"status": "diverged"}}.get(a[1], [])
+    monkeypatch.setattr(code, "_gh", gh)
+    [b] = code.of([12])
+    assert (b["repo"], b["branch"], b["commit"], b["pulls"], b["live"]["has"]) == ("team/voice", "fix/vowel", "ccccccc", [], False)
 
 
 def test_rules_reach_agents_and_replies(desk):
@@ -1407,6 +1420,9 @@ def test_a_finished_result_is_checked_before_a_reply_is_written(desk, monkeypatc
     monkeypatch.setattr(engine, "ask", lambda prompt, *a, **k: asked.append(prompt) or verdicts[-1])
     monkeypatch.setattr(agents, "say", lambda task, text, by="you": told.append((by, text)))
     assert pilot.due() and not answers.due()  # no reply from a result nobody has read
+    st.run("UPDATE work SET status='blocked'")
+    assert answers.due()  # a stuck agent's findings are news at once: nobody checks a result that is not finished
+    st.run("UPDATE work SET status='done'")
     assert pilot.check() == {"checked": 1, "complete": 0, "sent_back": 1}
     assert told[0][0] == "bobot" and "Push the branch" in told[0][1] and "Fixed on branch fix/x" in asked[0] and "no branch of this work is on the server" in asked[0]
     assert not pilot.due() and not answers.due()  # sent back: still nothing to tell anyone

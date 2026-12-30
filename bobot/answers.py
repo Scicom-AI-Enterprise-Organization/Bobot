@@ -43,7 +43,8 @@ def _news(i: dict) -> bool:
         return False  # its result comes soon
     if w.get("status") == "done" and not _checked(w):
         return False  # first Bobot reads the result against the person's rules
-    finished = w.get("status") == "done" and (not a or (w.get("ended") or 0) > a["updated"])
+    # A stuck agent has often found the cause, and says what it needs: that is news for the issue too
+    finished = w.get("status") in ("done", "blocked") and bool(w.get("task")) and (not a or (w.get("ended") or 0) > a["updated"])
     now = facts.sig(facts.get(i["key"]))  # a pull request was opened or merged, or the fix went live
     moved = bool(a and now and a["status"] in ("waiting", "failed", "posted", "none") and now != a["proof"])
     return finished or moved or bool(i["asked"] and (not a or i["asked"]["id"] != a["comment"]))

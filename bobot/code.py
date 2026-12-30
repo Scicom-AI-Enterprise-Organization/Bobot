@@ -13,6 +13,7 @@ from . import agents, privacy, store
 GIT = ["/usr/bin/git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
 NAME = re.compile(r"(?<![\w/.:~-])(?:origin/)?([A-Za-z][\w.-]*/[\w./-]*\w)")
 PULL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+COMMIT = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/commit/([0-9a-f]{7,40})")
 FOLDER = re.compile(r"(?:~|/Users/[\w.-]+|/home/[\w.-]+)/[\w./-]*[\w-]")
 FRESH = 100
 PR = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,createdAt,mergedAt"
@@ -118,8 +119,9 @@ def _asked(way: dict) -> tuple[str, str]:
 
 def live(repo: str) -> dict | None:
     """The commit production runs, asked of production itself. `live_checks` is kept on this computer:
-    {owner/name: {"command": [...], "find": "pattern with one group", "else": [more of the same, tried when it gives nothing], "deploy": {"folder": ..., "file": ...}}}."""
-    check = (store.state().note("live_checks") or {}).get(repo)
+    {owner/name: {"command": [...], "find": "pattern with one group", "else": [more of the same, tried when it gives nothing], "also": [other names of the repository], "deploy": {"folder": ..., "file": ...}}}."""
+    checks = store.state().note("live_checks") or {}
+    check = checks.get(repo) or next((c for c in checks.values() if repo in c.get("also", ())), None)  # "also": other names of the same repository
     if not check:
         return None
 
@@ -163,6 +165,26 @@ def _alone(repo: str, pr: dict) -> dict:
             "open_url": pr["url"], "live": now and {**now, "has": None}, "also": []}
 
 
+def _linked(repo: str, sha: str) -> dict | None:
+    """A commit the card links to, when its branch is in no folder Bobot knows: GitHub says which branch it is and whether production has it."""
+    def look():
+        full = (_gh("api", f"repos/{repo}") or {}).get("full_name")  # a renamed repository answers under its new name
+        heads = _gh("api", f"repos/{full}/commits/{sha}/branches-where-head") if full else None
+        if heads is None:
+            return None
+        name = next((h["name"] for h in heads if h["name"] not in ("main", "master", "develop")), heads[0]["name"] if heads else "")
+        return {"repo": full, "branch": name}
+    at = _once(("linked", repo, sha), look)
+    if not at:
+        return None
+    full, name, web, now = at["repo"], at["branch"], f"https://github.com/{at['repo']}", live(at["repo"])
+    if now:
+        has = now["commit"] and _once(("has", full, sha, now["commit"]), lambda: (_gh("api", f"repos/{full}/compare/{sha}...{now['commit']}") or {}).get("status"))
+        now = {**now, "has": has in ("ahead", "identical") if has else None}
+    return {"repo": full, "branch": name or sha[:7], "url": f"{web}/tree/{name}" if name else f"{web}/commit/{sha}", "commit": sha[:7], "commit_url": f"{web}/commit/{sha}",
+            "pulls": _pulls(full, name) if name else [], "open_url": f"{web}/compare/{name}?expand=1" if name else web, "live": now, "also": []}
+
+
 def of(tasks: list[int]) -> list[dict]:
     """Slow: it asks git, GitHub and production. The pages read what `facts` keeps of it."""
     st, named, cards = store.state(), {}, [w for t in sorted(tasks) if (w := agents.one(t))]
@@ -180,6 +202,10 @@ def of(tasks: list[int]) -> list[dict]:
         found = [b for b in pool.map(_one, by.values()) if b]
     found += [_alone(repo, pr) for (repo, name), (_, pr) in named.items() if not any(b["repo"] == repo and b["branch"] == name for b in found)]
     newest = cards[-1] if cards else None
+    for repo, sha in dict.fromkeys(COMMIT.findall((newest or {}).get("note") or "")):  # what the newest result points at
+        if not any(b["commit_url"].rsplit("/", 1)[1].startswith(sha[:7]) for b in found) and (b := _linked(repo, sha)):
+            found.append(b)
+            named[(b["repo"], b["branch"])] = (newest["task"], None)
     if newest and newest["status"] == "done" and not any(r["task"] == newest["task"] for r in rows) and not any(t == newest["task"] for t, _ in named.values()):
         found = [b for b in found if b["pulls"]]  # the newest card ended without code: a branch nobody asked to merge is an older try
     done = {b["repo"] for b in found if b["pulls"]}
