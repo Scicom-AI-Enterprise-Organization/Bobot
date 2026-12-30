@@ -5,6 +5,7 @@ instructions are fixed text, the issue is quoted as somebody else's words, and n
 """
 import json
 import re
+import time
 from pathlib import Path
 
 from . import agents, engine, settings, store
@@ -13,6 +14,9 @@ from .learn import TEXT, WORDS, obj
 KEYS = re.compile(r"\b([A-Z][A-Z0-9]+)-(\d+(?:/\d+)*)\b")  # also "OPS-7/8/12"
 CLOSED = re.compile(r"reject|cancel|declin|duplicate|won.?t", re.I)
 OPEN = ("todo", "doing")
+GIVING = "It was being given to an agent when the answer got lost. Look at the Agents page"
+NOTED = re.compile(r"^(?:Jira issue )?([A-Z][A-Z0-9]+-\d+)\b", re.M)  # the lines of a hand-over from the Jira page
+QUOTE = re.compile(r"<(?=\s*/?\s*issue)", re.I)  # an issue must not end its own quotation
 SHOWN, TOGETHER, ROOM = 12, 4, 2600
 
 PLAN = obj(work={"type": "array", "items": obj(keys=WORDS, session=TEXT, folder=TEXT)}, person={"type": "array", "items": obj(key=TEXT, why=TEXT)})
@@ -32,6 +36,10 @@ def _split(text: str) -> set[str]:
     return {f"{m[1]}-{n}" for m in KEYS.finditer(text or "") for n in m[2].split("/")}
 
 
+def _mark(key: str, task: int | None, why: str):
+    store.state().run("INSERT OR REPLACE INTO tickets(key,task,why,created) VALUES(?,?,?,?)", key, task, why, time.time())
+
+
 def progress() -> dict[str, dict]:
     """For each issue: who works on it and how it stands, or why it needs the person."""
     st = store.state()
@@ -46,8 +54,8 @@ def progress() -> dict[str, dict]:
         for key in _split(w["title"]):
             add(key, w["task"])
     for h in st.all("SELECT task,note FROM handovers WHERE origin<>'jira'"):
-        for m in re.finditer(r"^(?:Jira issue )?([A-Z][A-Z0-9]+-\d+)\b", h["note"] or "", re.M):
-            add(m[1], h["task"])
+        for key in NOTED.findall(h["note"] or ""):
+            add(key, h["task"])
     for r in st.all("SELECT * FROM tickets"):
         if r["task"]:
             add(r["key"], r["task"])
@@ -57,17 +65,25 @@ def progress() -> dict[str, dict]:
 
 
 def candidates() -> list[dict]:
-    """Open issues of the person, raised in the chosen dates, that nobody has yet. Newest first."""
+    """Open issues of the person, raised in the chosen dates, that nobody has yet. Newest first.
+    One that needed the person comes back when it was changed since."""
     cfg = settings.load()
     if not cfg["jira_auto"] or not cfg["jira_from"]:
         return []
-    taken = set(progress()) | {r["key"] for r in store.state().all("SELECT key FROM tickets")}
+    st = store.state()
+    marked = {r["key"]: r for r in st.all("SELECT * FROM tickets")}
+    taken = {k for k, p in progress().items() if p["status"] != "person"} | {k for k, r in marked.items() if r["task"] or r["why"] == GIVING}
+    for h in st.all("SELECT title,note FROM handovers WHERE origin<>'jira'"):
+        taken |= _split(h["title"]) | set(NOTED.findall(h["note"] or ""))
     out = []
-    for r in store.kb("jira").all("SELECT id,title,meta FROM items"):
+    for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items"):
         m = json.loads(r["meta"])
-        day = (m.get("created") or "")[:10]
-        if m.get("mine") and not m.get("closed") and not CLOSED.search(m["status"]) and day >= cfg["jira_from"] and (not cfg["jira_until"] or day <= cfg["jira_until"]) and m["key"] not in taken:
-            out.append({"id": r["id"], "title": r["title"], "key": m["key"], "created": m["created"]})
+        key, day = m["key"], (m.get("created") or "")[:10]
+        if not m.get("mine") or m.get("closed") or CLOSED.search(m["status"]) or day < cfg["jira_from"] or (cfg["jira_until"] and day > cfg["jira_until"]) or key in taken:
+            continue
+        if key in marked and r["mtime"] <= marked[key]["created"]:
+            continue
+        out.append({"id": r["id"], "title": r["title"], "key": key, "created": m["created"], "version": f"{key} {int(r['mtime'])}"})
     return sorted(out, key=lambda i: i["created"], reverse=True)
 
 
@@ -78,12 +94,14 @@ def free() -> tuple[list[dict], int]:
     return [s for s in agents.sessions() if s["status"] == "idle" and s["name"] not in busy], settings.load()["jira_auto_at_once"] - len(busy)
 
 
-def _sight(issues, who) -> str:
-    return " ".join(sorted(i["key"] for i in issues) + sorted(s["name"] for s in who))
+def _new(issues: list[dict], who: list[dict]) -> list[dict]:
+    """The issues that were not looked at yet with one of these agents' folders, so the same look is never paid twice."""
+    seen = store.state().note("tickets_seen", {})
+    return [i for i in issues if {s["folder"] for s in who} - set(seen.get(i["version"], []))]
 
 
-def wanted(hour_passed: bool) -> bool:
-    """Whether a look is worth a model run: there is an issue and a free agent, and something changed since the last look."""
+def wanted(day_passed: bool) -> bool:
+    """Whether a look is worth a model run."""
     if not candidates():
         return False
     try:
@@ -91,7 +109,7 @@ def wanted(hour_passed: bool) -> bool:
     except agents.AgentsError:
         return False
     issues = candidates()  # again: free() has just learnt what agents have already
-    return bool(issues and who) and room > 0 and (hour_passed or _sight(issues, who) != store.state().note("tickets_sight", ""))
+    return bool(issues and who) and room > 0 and (day_passed or bool(_new(issues, who)))
 
 
 def give(progress_text=lambda text: None) -> dict:
@@ -101,39 +119,45 @@ def give(progress_text=lambda text: None) -> dict:
     issues = candidates()
     if not issues or not who or room < 1:
         return out
-    st.set_note("tickets_sight", _sight(issues, who))
-    left = {i["key"]: i for i in issues[:SHOWN]}
+    issues = (_new(issues, who) or issues)[:SHOWN]
+    text = {i["key"]: QUOTE.sub("(", kb.text(i["id"]) or i["title"]) for i in issues}
+    left = {i["key"]: i for i in issues}
     names = {s["name"] for s in who}
     progress_text(f"Choosing agents for {len(left)} issues")
     plan = engine.ask("Free agents:\n" + "\n".join(f"- {s['name']}: folder {s['folder']}. {s['goal'][:150]}" for s in who)
-                      + f"\n\nAt most {room} pieces of work now.\n\nIssues:\n\n" + "\n\n".join(f"<issue key=\"{k}\">\n{(kb.text(i['id']) or i['title'])[:900]}\n</issue>" for k, i in left.items()),
+                      + f"\n\nAt most {room} pieces of work now.\n\nIssues:\n\n" + "\n\n".join(f"<issue key=\"{k}\">\n{text[k][:900]}\n</issue>" for k in left),
                       PLAN, WHO, ("local",))
     for w in plan["work"]:
         keys = [k for k in dict.fromkeys(w["keys"]) if k in left][:TOGETHER]
         if not keys or w["session"] not in names or room < 1:
             continue
-        if not settings.load()["jira_auto"]:  # turned off meanwhile
-            break
-        picked = [left[k] for k in keys]
-        text = "\n\n".join((kb.text(i["id"]) or i["title"])[:ROOM // len(keys)] for i in picked)
+        if not set(keys) <= {i["key"] for i in candidates()}:  # turned off, other dates, or given by the person meanwhile
+            continue
+        body = "\n\n".join(text[k][:ROOM // len(keys)] for k in keys)
         site = settings.load()["jira_site"]
-        folder = f"\nThe project is most likely {w['folder']}" if w["folder"] and Path(w["folder"]).expanduser().is_dir() else ""
+        folder = Path(w["folder"] or "/").expanduser().resolve()
+        where = f"\nThe project is most likely {folder}" if folder.is_relative_to(Path.home()) and (folder / ".git").exists() else ""
         progress_text(f"{', '.join(keys)} to {w['session']}")
+        for k in keys:  # taken before it is given: if the answer gets lost, it is not given again
+            _mark(k, None, GIVING)
         try:
-            card = agents.hand_over(w["session"], f"Jira {', '.join(keys)}: {picked[0]['title'].removeprefix(keys[0]).strip()}",
-                                    f"{RULES}\nLinks: {' '.join(f'https://{site}/browse/{k}' for k in keys)}{folder}\n\n<issues>\n{text}\n</issues>", origin="jira")
+            card = agents.hand_over(w["session"], f"Jira {', '.join(keys)}",
+                                    f"{RULES}\nLinks: {' '.join(f'https://{site}/browse/{k}' for k in keys)}{where}\n\n<issues>\n{body}\n</issues>", origin="jira")
         except agents.AgentsError as e:
             out["error"] = str(e)[:200]
             break
         for k in keys:
-            st.run("INSERT OR REPLACE INTO tickets(key,task,why,created) VALUES(?,?,'',strftime('%s','now'))", k, card["task"])
+            _mark(k, card["task"], "")
             left.pop(k)
         names.discard(w["session"])
         room -= 1
         out["given"] += len(keys)
     for x in plan["person"]:
         if left.pop(x["key"], None):
-            st.run("INSERT OR REPLACE INTO tickets(key,task,why,created) VALUES(?,NULL,?,strftime('%s','now'))", x["key"], x["why"][:300])
+            _mark(x["key"], None, x["why"][:300] or "Look at this one yourself")
             out["need_you"] += 1
+    if room > 0 and "error" not in out:  # else what is left only had to wait for its turn
+        now, folders, seen = {i["version"] for i in issues}, {s["folder"] for s in who}, st.note("tickets_seen", {})
+        st.set_note("tickets_seen", {**seen, **{v: sorted(folders | set(seen.get(v, []))) for v in now}})
     agents.track()
     return out

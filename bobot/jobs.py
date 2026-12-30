@@ -150,7 +150,7 @@ def due(now: float, watch: Watch | None = None) -> list[str]:
         out.append("local")
     if cfg["jira_enabled"] and since("jira") > cfg["jira_minutes"] * 60:
         out.append("jira")
-    if cfg["jira_auto"] and cfg["agents_enabled"] and since("tickets") > 300 and "tickets" not in active() and tickets.wanted(since("tickets") > 3600):
+    if cfg["jira_auto"] and cfg["agents_enabled"] and since("tickets") > 300 and "tickets" not in active() and tickets.wanted(since("tickets") > 86400):
         out.append("tickets")
     if working_hours(now) and not TEAMS_JOBS & set(active()):
         if since("teams") > 86400:

@@ -79,13 +79,13 @@ def track():
     events, so this runs all the time. For Bobot is what it handed over, and cards a session named bobot gave out."""
     st = store.state()
     state = _call("/api/state")
-    ours = {r["task"] for r in st.all("SELECT task FROM handovers WHERE task IS NOT NULL")}
+    ours = {r["task"] for r in st.all("SELECT task FROM handovers WHERE task IS NOT NULL UNION SELECT task FROM work")}
     begun: dict[int, float] = {}
     for e in state.get("events") or []:
         if e.get("kind") == "task" and (m := STARTED.match(str(e.get("detail")))):
             begun[int(m[1])] = min(_at(e["at"]), begun.get(int(m[1]), float("inf")))
     for t in state.get("tasks") or []:
-        if t["id"] not in ours and str(t.get("by")).lower() != "bobot":
+        if t["id"] not in ours and str(t.get("by")).lower() != "bobot" and "Handed over from Bobot." not in (t.get("note") or ""):
             continue
         status, since = t.get("status") or "unknown", _at(t.get("since"))
         started = begun.get(t["id"]) or (since if status == "doing" else None)

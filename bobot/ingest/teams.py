@@ -250,7 +250,8 @@ def poll() -> dict:
             if not chunk.get("error"):
                 new += save_messages(chunk)
                 good.append(chunk["id"])
-    return {"unread": len(unread), "read": len(good), "failed": len(jobs) - len(good), "messages": new, "chats": good}
+    return {"unread": len(unread), "read": len(good), "failed": len(jobs) - len(good), "messages": new,
+            "chats": [c for c in good if c not in drafted or c in {u["id"] for u in unread}]}  # a chat that was only looked at again gets no new draft
 
 
 def send(chat: str, text: str, trigger: int, dry: bool = False) -> dict:
