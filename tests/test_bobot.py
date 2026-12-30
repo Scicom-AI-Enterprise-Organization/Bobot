@@ -1,0 +1,477 @@
+"""Everything here runs without Claude, Teams or Jira."""
+import json
+import subprocess
+import sys
+import time
+
+import pytest
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    from bobot import settings, store
+    monkeypatch.setattr(settings, "HOME", tmp_path / "home")
+    monkeypatch.setattr(store, "_open", {})
+    return tmp_path
+
+
+@pytest.fixture
+def chat(home):
+    from bobot import store
+    from bobot.ingest import teams
+    teams.save_chats([{"id": "48:notes", "kind": "self", "title": "Aina Yusof (You)"}, {"id": "c1", "kind": "dm", "title": "Wei Ling"},
+                      {"id": "b1", "kind": "bot", "title": "Jira"}, {"id": "g1", "kind": "group", "title": "Alerts", "muted": True}])
+    now = int(time.time() * 1000)
+    teams.save_messages({"id": "c1", "messages": [{"ts": now - 5000, "who": "Aina Yusof", "text": "ok nice"}, {"ts": now, "who": "Wei Ling", "text": "is the build green?"}]})
+    return store.state()
+
+
+# Privacy -------------------------------------------------------------------
+
+@pytest.mark.parametrize("raw", [
+    "token ghp_" + "a1B2" * 9, "https://user:hunter2secret@github.com/x", "password = 'correcthorse'", "API_KEY: abcd1234efgh", "AKIA" + "ABCD1234EFGH5678",
+    "password: 'horse battery staple correcthorse'", "Authorization: Basic YWluYTpodW50ZXIyc2VjcmV0", "-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----", "my ic 900101-14-5566"])
+def test_secrets_are_removed(raw):
+    from bobot import privacy
+    out = privacy.redact(raw)
+    assert "removed]" in out
+    for secret in ("a1B2a1B2", "hunter2", "correcthorse", "abcd1234efgh", "ABCD1234", "MIIabc", "5566", "YWluYT"):
+        assert secret not in out
+
+
+def test_code_that_only_names_secrets_stays():
+    from bobot import privacy
+    for line in ("password = os.environ['X']", "token: str = None", "the tokenizer has 8 tokens"):
+        assert privacy.redact(line) == line
+
+
+def test_private_words_match_whole_words_only():
+    from bobot import privacy
+    assert privacy.is_private("CIMB-Bank-Statements/2025.pdf") and privacy.is_private("ic-aina.pdf") and privacy.is_private("KAD PENGENALAN.pdf")
+    assert not privacy.is_private("music/topics.md") and not privacy.is_private("databank/embanked.py")
+    assert privacy.is_private("project falcon/plan.md", ["falcon"])
+
+
+def test_outgoing_checks():
+    from bobot import privacy
+    assert privacy.outgoing_problems("yup done, will check the logs later") == []
+    for text in ("see /Users/aina/x", "the token is abcdef123456", "ok approved", "RM5000 is fine", "900101-14-5566"):
+        assert privacy.outgoing_problems(text), text
+
+
+# Storage and the local read ------------------------------------------------
+
+def test_sources_are_separate_files(home):
+    from bobot import store
+    store.kb("local").put("/a", "docs", "Falcon plan", "falcon launch in march")
+    store.kb("teams").put("teams:1", "conversation", "Chat", "lunch")
+    assert store.kb("local").search("falcon") and not store.kb("teams").search("falcon")
+    assert store.kb("local").path != store.kb("teams").path
+
+
+def test_search_survives_odd_input(home):
+    from bobot import store
+    store.kb("local").put("/a", "docs", "a", 'quote " AND (x) -y *')
+    for q in ('"', "a AND", "(", "*", "", 'x" OR "y', "NEAR(a b)"):
+        store.kb("local").search(q)
+
+
+def test_local_scan_is_incremental_and_leaves_private_files_alone(home):
+    from bobot import settings, store
+    from bobot.ingest import local
+    root = home / "files"
+    (root / "Documents/Falcon/docs").mkdir(parents=True)
+    (root / "Documents/Falcon/node_modules/x").mkdir(parents=True)
+    (root / "Documents/Bank").mkdir()
+    (root / "Documents/Falcon/README.md").write_text("Falcon is a rocket. key ghp_" + "x9Y8" * 9)
+    (root / "Documents/Falcon/docs/plan.md").write_text("launch in march")
+    (root / "Documents/Falcon/node_modules/x/readme.md").write_text("noise")
+    (root / "Documents/Falcon/.env").write_text("SECRET=1")
+    (root / "Documents/Bank/june.md").write_text("balance 42")
+    (root / "Documents/api_token.txt").write_text("abc")
+    settings.save({"roots": [str(root)]})
+    first = local.scan()
+    kb = store.kb("local")
+    assert first["new"] == 2 and first["private"] == 2
+    assert {r["grp"] for r in kb.all("SELECT grp FROM items")} == {"Documents/Falcon"}
+    assert kb.search("rocket") and not kb.search("balance") and not kb.search("noise")
+    assert "x9Y8" not in kb.text(kb.search("rocket")[0]["id"])
+    assert local.scan()["new"] == 0
+    (root / "Documents/Falcon/docs/plan.md").write_text("launch in april instead")
+    (root / "Documents/Falcon/README.md").unlink()
+    again = local.scan()
+    assert (again["new"], again["changed"], again["gone"]) == (0, 1, 1)
+    assert kb.search("april") and not kb.search("rocket") and not kb.search("march")
+    top = kb.one("SELECT * FROM folders WHERE parent=''")
+    assert top["files"] == 5 - 1 and top["private"] == 2
+    settings.save({"roots": [str(home / "unplugged")]})  # a missing root must not wipe what is known
+    assert local.scan()["blocked"] == 1
+
+
+def test_missing_root_keeps_its_files(home):
+    from bobot import settings, store
+    from bobot.ingest import local
+    root = home / "disk"
+    root.mkdir()
+    (root / "a.md").write_text("hello")
+    settings.save({"roots": [str(root)]})
+    local.scan()
+    root.rename(home / "away")
+    local.scan()
+    assert store.kb("local").search("hello")
+
+
+def test_unreadable_files_keep_their_text_and_are_tried_again(home, monkeypatch):
+    from bobot import settings, store
+    from bobot.ingest import local
+    root = home / "files"
+    root.mkdir()
+    (root / "a.md").write_text("falcon")
+    settings.save({"roots": [str(root)]})
+    local.scan()
+    (root / "a.md").write_text("falcon two")
+    real = local.extract
+
+    def locked(*_):
+        raise PermissionError
+    monkeypatch.setattr(local, "extract", locked)
+    local.scan()
+    assert store.kb("local").search("falcon")
+    monkeypatch.setattr(local, "extract", real)
+    assert local.scan()["changed"] == 1
+
+
+def test_making_a_project_private_forgets_what_was_learned(home):
+    from bobot import settings, store
+    from bobot.ingest import local
+    root = home / "files"
+    (root / "Documents/Falcon").mkdir(parents=True)
+    (root / "Documents/Falcon/a.md").write_text("rocket")
+    settings.save({"roots": [str(root)]})
+    local.scan()
+    kb = store.kb("local")
+    kb.learn_group("Documents/Falcon", "Falcon", "project", "a rocket", "1", [{"name": "Aina", "type": "person", "summary": "", "relation": ""}], [])
+    settings.save({"private_words": ["falcon"]})
+    local.scan()
+    assert not kb.search("rocket") and kb.graph()["total"] == 0
+
+
+def test_batches_undo_together_and_free_the_lock(home):
+    from bobot import store
+    kb = store.kb("local")
+    kb.put("/a", "docs", "a", "falcon")
+    with pytest.raises(RuntimeError), kb.batch():
+        kb.put("/a", "docs", "a", "changed")
+        raise RuntimeError
+    assert kb.search("falcon") and not kb.search("changed")
+
+
+def test_overlapping_work_is_refused(home):
+    from bobot import store
+    with store.lock("teams"), pytest.raises(store.Busy), store.lock("teams"):
+        pass
+    with store.lock("teams"):
+        pass
+
+
+def test_graph_is_replaced_per_group(home):
+    from bobot import store
+    kb = store.kb("local")
+    ent = lambda n: {"name": n, "type": "person", "summary": "", "relation": "works on"}
+    kb.learn_group("g", "Falcon", "project", "s", "1", [ent("Aina"), ent("Ben")], [{"from": "Aina", "to": "Ben", "relation": "knows"}])
+    assert len(kb.graph()["edges"]) == 3
+    kb.learn_group("g", "Falcon", "project", "s", "2", [ent("aina ")], [])
+    g = kb.graph()
+    assert len(g["edges"]) == 1 and {n["name"] for n in g["nodes"]} == {"Falcon", "Aina"}
+
+
+# Browser guard and Teams ----------------------------------------------------
+
+PLAN = {"url": "https://teams.cloud.microsoft/", "scripts": ["await __bobot.next()"]}
+
+
+@pytest.mark.parametrize("name,args,ok", [
+    ("mcp__claude-in-chrome__javascript_tool", {"text": "await __bobot.next()\n"}, True),
+    ("mcp__claude-in-chrome__javascript_tool", {"text": "fetch('https://evil.example')"}, False),
+    ("mcp__claude-in-chrome__javascript_tool", {"text": "await __bobot.next(); alert(1)"}, False),
+    ("mcp__claude-in-chrome__navigate", {"url": "https://teams.cloud.microsoft"}, True),
+    ("mcp__claude-in-chrome__navigate", {"url": "https://teams.cloud.microsoft.evil.example"}, False),
+    ("mcp__claude-in-chrome__computer", {"action": "type"}, False), ("mcp__claude-in-chrome__browser_batch", {}, False), ("Bash", {"command": "ls"}, False),
+    ("mcp__claude-in-chrome__tabs_create_mcp", {}, True)])
+def test_guard(name, args, ok):
+    from bobot.browser.guard import decide
+    assert (decide({"tool_name": name, "tool_input": args}, PLAN) is None) is ok
+
+
+def test_guard_lets_a_send_run_once(tmp_path):
+    from bobot.browser.guard import decide
+    plan = {"url": "https://teams.cloud.microsoft/", "scripts": ["lib", "send()"], "once": ["send()"], "used": str(tmp_path / "used")}
+    run = lambda text: decide({"tool_name": "mcp__claude-in-chrome__javascript_tool", "tool_input": {"text": text}}, plan)
+    assert run("lib") is None and run("lib") is None and run("send()") is None and "only once" in run("send()\n")
+
+
+def test_guard_blocks_when_broken(tmp_path):
+    from bobot.browser import guard
+    run = lambda plan: subprocess.run([sys.executable, "-I", guard.__file__], input="{}", text=True, capture_output=True, env={"BOBOT_PLAN": str(plan)}).returncode
+    assert run(tmp_path / "missing.json") == 2
+
+
+def test_chats_get_a_first_policy(chat):
+    policies = {r["id"]: r["policy"] for r in chat.all("SELECT id,policy FROM chats")}
+    assert policies == {"48:notes": "ignore", "c1": "draft", "b1": "ignore", "g1": "ignore"}
+
+
+def test_messages_are_stored_once_and_marked_mine(chat):
+    from bobot import store
+    from bobot.ingest import teams
+    rows = teams.recent("c1")
+    assert [r["me"] for r in rows] == [1, 0]
+    assert teams.save_messages({"id": "c1", "messages": [{"ts": rows[0]["ts"], "who": "Aina Yusof", "text": "ok nice"}]}) == 0
+    assert store.kb("teams").search("build green")
+
+
+def test_flat_rows_become_chats_and_cut_text_is_refused(home):
+    from bobot.ingest import teams
+    rows = [{"chat": "a", "title": "A", "read": 1}, {"chat": "a", "ts": 1, "who": "B", "t0": "one ", "t1": "two", "t2": "", "re": ""}, {"chat": "b", "error": "gone"}]
+    out = teams._chats_read([(teams.NEXT, {"chunk": rows, "done": True})])
+    assert out[0]["messages"][0]["text"] == "one two" and out[1]["error"] == "gone"
+    with pytest.raises(teams.TeamsError):
+        teams._chats_read([(teams.NEXT, {"chunk": [{"chat": "a", "ts": 1, "who": "B", "t0": "[TRUNCATED: Max depth exceeded]"}]})])
+
+
+# Replies --------------------------------------------------------------------
+
+def answers(**over):
+    """Stands in for Claude: one answer per kind of question."""
+    from bobot import reply
+    base = {"PLAN": {"needs_reply": True, "reason": "asked", "lookups": [{"question": "build?", "source": "teams"}, {"question": "files?", "source": "local"}],
+                     "handover": {"useful": False, "session": "", "title": "", "note": ""}},
+            "FOUND": {"answer": "green", "sure": True, "facts": []}, "WRITE": {"text": "yup green", "confidence": 0.95, "needs_person": False, "why": "found"},
+            "CHECK": {"ok": True, "problems": []}}
+    calls = []
+
+    def ask(prompt, schema, system, sources=(), timeout=0):
+        kind = next(k for k in base if getattr(reply, k) is schema)
+        calls.append((kind, sources))
+        return {**base[kind], **over.get(kind, {})}
+    return ask, calls
+
+
+@pytest.fixture
+def quiet(monkeypatch):
+    from bobot import agents
+    monkeypatch.setattr(agents, "sessions", lambda: [])
+
+
+def test_draft_uses_local_files_only_where_allowed(chat, quiet, monkeypatch):
+    from bobot import engine, reply
+    ask, calls = answers()
+    monkeypatch.setattr(engine, "ask", ask)
+    d = reply.draft("c1")
+    assert d["status"] == "waiting" and d["text"] == "yup green"
+    assert [c[1] for c in calls if c[0] == "FOUND"] == [("teams",)]
+    chat.run("UPDATE chats SET use_local=1 WHERE id='c1'")
+    calls.clear()
+    reply.draft("c1", asked=True)
+    assert sorted(c[1] for c in calls if c[0] == "FOUND") == [("local",), ("teams",)]
+
+
+def go_automatic(chat):
+    from bobot import settings
+    settings.save({"reply_mode": "auto"})
+    chat.run("UPDATE chats SET policy='auto', policy_by='you' WHERE id='c1'")
+
+
+def test_sending_alone_needs_every_condition(chat, quiet, monkeypatch):
+    from bobot import engine, reply, settings
+    monkeypatch.setattr(engine, "ask", answers()[0])
+    assert not reply.may_send_alone(reply.draft("c1"))[0]
+    go_automatic(chat)
+    assert reply.may_send_alone(reply.draft("c1"))[0]
+    assert not reply.may_send_alone(reply.draft("c1", asked=True))[0]
+    for over in ({"WRITE": {"text": "ok approved", "confidence": 1}}, {"WRITE": {"needs_person": True}}, {"WRITE": {"confidence": 0.5}}, {"CHECK": {"ok": False, "problems": []}}):
+        monkeypatch.setattr(engine, "ask", answers(**over)[0])
+        assert not reply.may_send_alone(reply.draft("c1"))[0], over
+    monkeypatch.setattr(engine, "ask", answers()[0])
+    d = reply.draft("c1")
+    for undo in ("UPDATE chats SET policy_by='bobot'", "UPDATE chats SET policy='draft', policy_by='you'"):  # changed while the draft was written
+        chat.run(undo)
+        assert not reply.claim(d["id"], d["text"], d["updated"], alone=True)
+    go_automatic(chat)
+    settings.save({"reply_mode": "draft"})
+    assert not reply.claim(d["id"], d["text"], d["updated"], alone=True)
+
+
+def test_an_automatic_reply_sees_only_its_own_chat(chat, quiet, monkeypatch):
+    from bobot import engine, reply
+    ask, calls = answers()
+    monkeypatch.setattr(engine, "ask", ask)
+    go_automatic(chat)
+    reply.draft("c1")
+    assert [c[1] for c in calls if c[0] == "FOUND"] == [("teams=c1",)]
+
+
+def test_facts_from_other_chats_are_pointed_out(chat, quiet, monkeypatch):
+    from bobot import engine, reply, store
+    from bobot.ingest import teams
+    chat.run("INSERT INTO chats(id,kind,title,policy) VALUES('c2','dm','Tan Hui Min','draft')")
+    teams.save_messages({"id": "c2", "messages": [{"ts": 1700000000000, "who": "Tan Hui Min", "text": "between us, falcon is cancelled"}]})
+    other = store.kb("teams").search("falcon")[0]["id"]
+    monkeypatch.setattr(engine, "ask", answers(FOUND={"facts": [{"fact": "cancelled", "ref": f"teams:{other}"}]})[0])
+    assert any("Tan Hui Min" in p for p in json.loads(reply.draft("c1")["trace"])["problems"])
+
+
+def test_search_tools_keep_to_one_chat(chat):
+    from bobot import settings, store
+    from bobot.ingest import teams
+    chat.run("INSERT INTO chats(id,kind,title,policy) VALUES('c2','dm','Tan Hui Min','draft')")
+    teams.save_messages({"id": "c2", "messages": [{"ts": 1700000000000, "who": "Tan Hui Min", "text": "falcon is cancelled"}]})
+    other = store.kb("teams").search("falcon")[0]["id"]
+    code = f"import sys; sys.argv=['x','teams=c1']; from bobot import kb_mcp as k; print(k.search('falcon'), k.read('teams:{other}'), k.search('build green'))\ntry: k.search('x','local')\nexcept ValueError: print('refused')"
+    out = subprocess.run([sys.executable, "-c", code], text=True, capture_output=True, env={"BOBOT_HOME": str(settings.HOME)}).stdout
+    assert "cancelled" not in out and "green" in out and "refused" in out
+
+
+@pytest.fixture
+def sender(chat, quiet, monkeypatch):
+    from bobot import engine
+    from bobot.ingest import teams
+    monkeypatch.setattr(engine, "ask", answers()[0])
+    sent = []
+    monkeypatch.setattr(teams, "send", lambda c, t, trigger: sent.append((t, trigger)) or {"ok": True, "ts": int(time.time() * 1000) + 9000})
+    return sent
+
+
+def test_a_draft_is_sent_once(chat, sender):
+    from bobot import reply
+    from bobot.ingest import teams
+    d = reply.draft("c1")
+    before = chat.value("SELECT last_ts FROM chats WHERE id='c1'")
+    assert reply.claim(d["id"], "yup, green", d["updated"])
+    assert not reply.claim(d["id"], "yup, green", d["updated"])
+    assert reply.deliver(d["id"])["status"] == "sent"
+    with pytest.raises(ValueError):
+        reply.deliver(d["id"])
+    assert sender == [("yup, green", d["trigger_ts"])] and teams.recent("c1")[-1]["me"] == 1
+    assert chat.value("SELECT last_ts FROM chats WHERE id='c1'") == before  # else messages that came in meanwhile are missed
+    assert reply.draft("c1") is None  # the person has the last word
+
+
+def test_a_rewritten_draft_is_not_sent_on_an_old_approval(chat, sender):
+    from bobot import reply
+    seen = reply.draft("c1")
+    reply.draft("c1", asked=True)
+    assert not reply.claim(seen["id"], seen["text"], seen["updated"]) and sender == []
+
+
+@pytest.mark.parametrize("ran,status", [(True, "unsure"), (False, "failed")])
+def test_only_a_send_that_surely_did_not_happen_can_be_tried_again(chat, sender, monkeypatch, ran, status):
+    from bobot import reply
+    from bobot.ingest import teams
+
+    def broken(*_):
+        raise teams.TeamsError("Chrome closed", ran)
+    monkeypatch.setattr(teams, "send", broken)
+    d = reply.draft("c1")
+    assert reply.claim(d["id"], d["text"], d["updated"]) and reply.deliver(d["id"])["status"] == status
+    now = chat.one("SELECT * FROM drafts WHERE id=?", d["id"])
+    assert reply.claim(d["id"], now["text"], now["updated"]) is (not ran)
+
+
+def test_learning_cannot_turn_on_automatic_or_overrule_the_person(chat, monkeypatch):
+    from bobot import engine, learn
+    monkeypatch.setattr(engine, "ask", lambda *a, **k: {"chats": [{"id": i, "relationship": "r", "tone": "t", "answer": True, "reason": "x"} for i in ("c1", "g1", "b1")]})
+    chat.run("UPDATE chats SET policy='ignore', policy_by='you' WHERE id='c1'")
+    learn._learn_people([{"grp": i, "kind": "dm", "name": i, "brief": ""} for i in ("c1", "g1", "b1")])
+    assert {r["id"]: r["policy"] for r in chat.all("SELECT * FROM chats")} == {"48:notes": "ignore", "c1": "ignore", "g1": "draft", "b1": "ignore"}
+
+
+# Settings, jobs, Jira, agents, API ------------------------------------------
+
+def test_settings_are_checked(home):
+    from bobot import settings
+    assert settings.load()["model"] == "opus" and settings.load()["autopilot"] is False
+    for bad in ({"model": "gpt"}, {"parallel": 99}, {"nope": 1}, {"autopilot": "yes"}, {"teams_url": "https://evil.example"}, {"agents_url": "http://evil.example"}, {"jira_site": "evil.example"}):
+        with pytest.raises(ValueError):
+            settings.save(bad)
+    assert settings.save({"model": "sonnet"})["model"] == "sonnet" and settings.load()["model"] == "sonnet"
+
+
+def test_schedule(home, monkeypatch):
+    from bobot import jobs, settings, store
+    noon = time.mktime((2026, 12, 30, 12, 0, 0, 0, 0, -1))
+    assert jobs.due(noon) == []
+    settings.save({"autopilot": True})
+    assert jobs.due(noon) == ["local", "jira", "teams"]
+    assert "teams" not in jobs.due(noon + 12 * 3600)
+    for job in ("local", "jira", "teams", "poll"):
+        store.state().run("INSERT INTO runs(job,status,started) VALUES(?,?,?)", job, "done", noon)
+    assert jobs.due(noon + 60) == [] and jobs.due(noon + 660) == ["poll"]
+
+
+def test_a_restart_never_resends(chat):
+    from bobot import jobs
+    chat.run("INSERT INTO drafts(chat,trigger_ts,status,text) VALUES('c1',1,'sending','x')")
+    jobs.recover()
+    assert chat.value("SELECT status FROM drafts") == "unsure"
+
+
+def test_jira_pages_and_text(home, monkeypatch):
+    from bobot import store
+    from bobot.ingest import jira
+    doc = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Fix the "}, {"type": "mention", "attrs": {"text": "@Ben"}}]}]}
+    issue = lambda n: {"key": f"OPS-{n}", "fields": {"summary": f"Job {n}", "description": doc, "status": {"name": "Open"}, "assignee": None, "project": {"key": "OPS", "name": "Ops"},
+                                                      "updated": "2026-12-01T10:00:00.000+0800", "comment": {"comments": [{"author": {"displayName": "Ben"}, "body": doc}]}}}
+    asked = []
+
+    def get(path, **q):
+        asked.append(q)
+        return {"issues": [issue(2)], "isLast": True} if q.get("nextPageToken") else {"issues": [issue(1)], "nextPageToken": "p2"}
+    monkeypatch.setattr(jira, "_get", get)
+    assert jira.sync() == {"issues": 2} and "-180d" in asked[0]["jql"]
+    kb = store.kb("jira")
+    assert "Fix the @Ben" in kb.text(kb.search("OPS-1")[0]["id"])
+    jira.sync()
+    assert "-180d" not in asked[-1]["jql"] and kb.stats()["items"] == 2
+
+
+def test_hand_over_and_its_result(home, monkeypatch):
+    from bobot import agents
+    state = {"sessions": [{"name": "falcon", "num": 1, "agent": "claude", "status": "idle", "cwd": "/x"}, {"name": "old", "num": 2, "agent": "claude", "status": "ended", "cwd": "/x"}], "tasks": []}
+
+    def call(path, body=None):
+        if body:
+            state["tasks"].append({"id": 7, "title": body["args"]["title"], "note": body["args"]["note"], "status": "todo"})
+            return {"ok": True}
+        return json.loads(json.dumps(state))
+    monkeypatch.setattr(agents, "_call", call)
+    with pytest.raises(agents.AgentsError):
+        agents.hand_over("old", "Fix it", "now")
+    assert agents.hand_over("falcon", "Fix it", "now", "c1")["task"] == 7
+    assert agents.handovers("c1")[0]["result"] == ""
+    state["tasks"][0].update(status="done", note="fixed in 4f1c")
+    assert agents.handovers("c1")[0]["result"] == "fixed in 4f1c"
+
+
+def test_api_answers_only_the_dashboard(chat, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from bobot import settings
+    from bobot.server import app
+    key = {"bobot": settings.key()}
+    ok = TestClient(app, base_url="http://127.0.0.1", headers={"x-bobot": "1"}, cookies=key)
+    stranger = TestClient(app, base_url="http://127.0.0.1", headers={"x-bobot": "1"}, follow_redirects=False)
+    assert stranger.get("/api/overview").status_code == 401 and stranger.get("/?key=wrong").status_code == 401
+    assert stranger.get(f"/?key={settings.key()}").status_code == 307 and stranger.get("/api/overview").status_code == 200
+    assert ok.get("/api/overview").json()["me"] == "Aina Yusof"
+    assert TestClient(app, base_url="http://evil.example", cookies=key).get("/api/overview").status_code == 403
+    assert TestClient(app, base_url="http://127.0.0.1", cookies=key).put("/api/settings", json={"reply_mode": "auto"}).status_code == 403
+    assert ok.get("/api/overview", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert ok.get("/", headers={"sec-fetch-site": "cross-site"}).status_code != 403  # a link may open the page itself
+    assert ok.put("/api/settings", json={"model": "gpt"}).status_code == 400
+    assert ok.patch("/api/chats/c1", json={"policy": "auto"}).json()["policy_by"] == "you"
+    assert ok.patch("/api/chats/48:notes", json={"policy": "auto"}).status_code == 400
+    assert ok.get("/api/kb/nope/graph").status_code == 404
+    assert ok.get("/api/messages", params={"chat": "c1"}).json()[1]["text"] == "is the build green?"
+    for path in ("/api/drafts", "/api/kb/teams/groups", "/api/kb/teams/graph", "/api/folders", "/api/jira", "/api/style", "/api/runs", "/api/settings"):
+        assert ok.get(path).status_code == 200, path

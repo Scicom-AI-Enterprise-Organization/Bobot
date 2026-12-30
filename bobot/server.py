@@ -1,0 +1,301 @@
+"""The dashboard's API. Listens on this computer only."""
+import hmac
+import json
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import agents, jobs, learn, reply, settings, store
+from .ingest import teams
+
+WEB = Path(__file__).parent.parent / "web" / "dist"
+HOSTS = {"127.0.0.1", "localhost"}
+
+
+@asynccontextmanager
+async def life(app):
+    jobs.recover()
+    stop = threading.Event()
+    threading.Thread(target=jobs.scheduler, args=(stop,), daemon=True).start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="Bobot", lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.middleware("http")
+async def only_the_dashboard(request: Request, call_next):
+    """Other websites open in the same browser must not reach this: it can send messages as the person."""
+    if (request.url.hostname or "") not in HOSTS:
+        return JSONResponse({"detail": "This address is not allowed"}, 403)
+    if not hmac.compare_digest(request.cookies.get("bobot", ""), settings.key()):  # other people and programs on this computer
+        if hmac.compare_digest(request.query_params.get("key", ""), settings.key()):
+            answer = RedirectResponse("/")
+            answer.set_cookie("bobot", settings.key(), max_age=31536000, httponly=True, samesite="lax")  # lax: sent when a link opens the page, never with another site's requests
+            return answer
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": "Open the dashboard with: bobot open"}, 401)
+        return PlainTextResponse("Open the dashboard with this command in a terminal: bobot open", 401)
+    if request.method not in ("GET", "HEAD") and request.headers.get("x-bobot") != "1":
+        return JSONResponse({"detail": "Only the dashboard may do this"}, 403)
+    if request.url.path.startswith("/api/") and request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+        return JSONResponse({"detail": "Only the dashboard may do this"}, 403)
+    return await call_next(request)
+
+
+@app.exception_handler(ValueError)
+@app.exception_handler(agents.AgentsError)
+async def said_no(_, e):
+    return JSONResponse({"detail": str(e)}, 400)
+
+
+def _source(name: str) -> store.KB:
+    if name not in settings.SOURCES:
+        raise HTTPException(404, "No such knowledge base")
+    return store.kb(name)
+
+
+def _chat(chat_id: str) -> dict:
+    row = store.state().one("SELECT * FROM chats WHERE id=?", chat_id)
+    if not row:
+        raise HTTPException(404, "No such chat")
+    return row
+
+
+@app.get("/api/overview")
+def overview():
+    st = store.state()
+    return {
+        "me": teams.my_name(), "sources": {s: store.kb(s).stats() for s in settings.SOURCES},
+        "folders": store.kb("local").value("SELECT COUNT(*) FROM folders"),
+        "kept_private": store.kb("local").value("SELECT COALESCE(SUM(private),0) FROM folders WHERE parent=''"),
+        "messages": store.kb("teams").value("SELECT COUNT(*) FROM messages"),
+        "drafts": {r["status"]: r["n"] for r in st.all("SELECT status,COUNT(*) n FROM drafts GROUP BY status")},
+        "chats": {r["policy"]: r["n"] for r in st.all("SELECT policy,COUNT(*) n FROM chats GROUP BY policy")},
+        "active": jobs.active(), "runs": st.all("SELECT * FROM runs ORDER BY id DESC LIMIT 8"),
+        "settings": settings.load(), "working_hours": jobs.working_hours(), "style": bool(st.note("style")),
+    }
+
+
+# Knowledge -----------------------------------------------------------------
+
+@app.get("/api/kb/{source}/graph")
+def graph(source: str, limit: int = 120):
+    return _source(source).graph(max(10, min(limit, 400)))
+
+
+@app.get("/api/kb/{source}/entity/{entity}")
+def entity(source: str, entity: int):
+    kb = _source(source)
+    row = kb.one("SELECT * FROM entities WHERE id=?", entity)
+    if not row:
+        raise HTTPException(404, "Not found")
+    row["links"] = kb.all("SELECT DISTINCT e.id,e.name,e.type,x.rel FROM edges x JOIN entities e ON e.id=CASE WHEN x.src=? THEN x.dst ELSE x.src END "
+                          "WHERE x.src=? OR x.dst=? ORDER BY e.name LIMIT 60", entity, entity, entity)
+    row["groups"] = kb.all("SELECT g.grp,g.name,g.summary FROM mentions m JOIN groups g ON g.grp=m.grp WHERE m.entity=? LIMIT 20", entity)
+    return row
+
+
+@app.get("/api/kb/{source}/search")
+def search(source: str, q: str, limit: int = 20):
+    return _source(source).search(q, max(1, min(limit, 50)))
+
+
+@app.get("/api/kb/{source}/groups")
+def groups(source: str):
+    return _source(source).all("SELECT i.grp, COALESCE(g.name,i.grp) name, COALESCE(g.summary,'') summary, COUNT(*) items, MAX(i.mtime) newest, g.learned "
+                               "FROM items i LEFT JOIN groups g ON g.grp=i.grp GROUP BY i.grp ORDER BY newest DESC LIMIT 400")
+
+
+@app.get("/api/kb/{source}/item/{item}")
+def item(source: str, item: int):
+    kb = _source(source)
+    row = kb.one("SELECT id,uri,kind,title,grp,mtime,size,meta FROM items WHERE id=?", item)
+    if not row:
+        raise HTTPException(404, "Not found")
+    return {**row, "meta": json.loads(row["meta"]), "text": kb.text(item, 30000)}
+
+
+@app.get("/api/folders")
+def folders(parent: str = ""):
+    return store.kb("local").all("SELECT * FROM folders WHERE parent=? ORDER BY files DESC LIMIT 300", parent)
+
+
+@app.get("/api/jira")
+def issues():
+    return [{**json.loads(r["meta"]), "id": r["id"], "title": r["title"], "updated": r["mtime"]}
+            for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC LIMIT 200")]
+
+
+# People --------------------------------------------------------------------
+
+@app.get("/api/chats")
+def chats():
+    rows = store.state().all("SELECT * FROM chats WHERE kind<>'self' ORDER BY last_ts DESC, title")
+    counts = {r["chat"]: r for r in store.kb("teams").all("SELECT chat,COUNT(*) n,SUM(me) mine FROM messages GROUP BY chat")}
+    return [{**r, "messages": counts.get(r["id"], {}).get("n", 0), "mine": counts.get(r["id"], {}).get("mine", 0)} for r in rows]
+
+
+class ChatChange(BaseModel):
+    policy: str | None = None
+    use_local: bool | None = None
+    relationship: str | None = None
+    tone: str | None = None
+
+
+@app.patch("/api/chats/{chat_id:path}")
+def change_chat(chat_id: str, change: ChatChange):
+    st, row = store.state(), _chat(chat_id)
+    if change.policy is not None:
+        if change.policy not in ("ignore", "draft", "auto"):
+            raise HTTPException(400, "policy must be ignore, draft or auto")
+        if change.policy != "ignore" and row["kind"] == "self":
+            raise HTTPException(400, "Bobot does not answer your own notes")
+        st.run("UPDATE chats SET policy=?, policy_by='you', reason='You chose this' WHERE id=?", change.policy, chat_id)
+    if change.use_local is not None:
+        st.run("UPDATE chats SET use_local=? WHERE id=?", int(change.use_local), chat_id)
+    for field in ("relationship", "tone"):
+        if getattr(change, field) is not None:
+            st.run(f"UPDATE chats SET {field}=? WHERE id=?", getattr(change, field)[:400], chat_id)
+    return _chat(chat_id)
+
+
+@app.get("/api/messages")
+def messages(chat: str, limit: int = 40):
+    return teams.recent(_chat(chat)["id"], max(1, min(limit, 200)))
+
+
+# Replies -------------------------------------------------------------------
+
+@app.get("/api/drafts")
+def drafts(status: str = "waiting"):
+    wanted = {"waiting": "('waiting','failed','unsure','sending')", "sent": "('sent')", "aside": "('discarded','skipped','replaced')"}.get(status)
+    if not wanted:
+        raise HTTPException(400, "status must be waiting, sent or aside")
+    rows = store.state().all(f"SELECT d.*, c.title, c.kind, c.policy, c.use_local FROM drafts d JOIN chats c ON c.id=d.chat "
+                             f"WHERE d.status IN {wanted} ORDER BY d.updated DESC LIMIT 100")
+    for r in rows:
+        r["trace"] = json.loads(r["trace"])
+        r["last"] = teams.recent(r["chat"], 6)
+    return rows
+
+
+class NewDraft(BaseModel):
+    chat: str
+
+
+@app.post("/api/drafts")
+def new_draft(body: NewDraft):
+    chat = _chat(body.chat)
+
+    def work(progress):
+        d = reply.draft(chat["id"], asked=True, step=lambda t: progress(f"{chat['title']}: {t}"))
+        return {"draft": d and d["id"]}
+
+    return {"run": jobs.start(f"draft {chat['title'][:40]}", work)}
+
+
+class DraftText(BaseModel):
+    text: str
+
+
+class Approved(DraftText):
+    updated: float
+
+
+@app.post("/api/drafts/{draft_id}/send")
+def send_draft(draft_id: int, body: Approved):
+    """The text and version the person saw come along, so what is sent is exactly what they approved."""
+    if len(body.text) > 4000 or not reply.claim(draft_id, body.text, body.updated):
+        raise HTTPException(409, "This draft changed or was already sent. Look at it again")
+    return {"run": jobs.start(f"send {draft_id}", lambda p: reply.deliver(draft_id))}
+
+
+@app.post("/api/drafts/{draft_id}/discard")
+def discard_draft(draft_id: int):
+    store.state().run("UPDATE drafts SET status='discarded', updated=? WHERE id=? AND status IN ('waiting','failed','unsure')", time.time(), draft_id)
+    return {"ok": True}
+
+
+# Style ---------------------------------------------------------------------
+
+@app.get("/api/style")
+def style():
+    return store.state().note("style")
+
+
+@app.put("/api/style")
+def save_style(body: dict):
+    old = store.state().note("style") or {}
+    allowed = set(learn.STYLE["properties"])
+    if set(body) - allowed:
+        raise HTTPException(400, "Unknown part of the style")
+    store.state().set_note("style", {**old, **body, "edited": time.time()})
+    return style()
+
+
+# Agents --------------------------------------------------------------------
+
+@app.get("/api/agents")
+def agent_list():
+    try:
+        return {"up": True, "sessions": agents.sessions(), "handovers": agents.handovers()}
+    except agents.AgentsError as e:
+        return {"up": False, "error": str(e), "sessions": [], "handovers": agents.handovers()}
+
+
+class HandOver(BaseModel):
+    session: str
+    title: str
+    note: str = ""
+    chat: str = ""
+
+
+@app.post("/api/agents/handover")
+def hand_over(body: HandOver):
+    return agents.hand_over(body.session, body.title, body.note, body.chat)
+
+
+# Settings and jobs ---------------------------------------------------------
+
+@app.get("/api/settings")
+def get_settings():
+    return {"values": settings.load(), "limits": settings.LIMITS, "choices": settings.CHOICES}
+
+
+@app.put("/api/settings")
+def put_settings(body: dict):
+    return settings.save(body)
+
+
+@app.get("/api/runs")
+def runs():
+    return {"active": jobs.active(), "runs": store.state().all("SELECT * FROM runs ORDER BY id DESC LIMIT 100")}
+
+
+@app.post("/api/run/{job}")
+def run(job: str):
+    if job not in jobs.JOBS:
+        raise HTTPException(404, "No such job")
+    return {"run": jobs.start(job)}
+
+
+if (WEB / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
+
+
+@app.get("/{path:path}")
+def page(path: str):
+    if path.startswith("api/"):
+        raise HTTPException(404, "Not found")
+    if not (WEB / "index.html").is_file():
+        return JSONResponse({"detail": "The dashboard is not built yet. Run: ./install.sh"}, 503)
+    file = (WEB / path).resolve()
+    return FileResponse(file if path and file.is_file() and file.is_relative_to(WEB.resolve()) else WEB / "index.html")

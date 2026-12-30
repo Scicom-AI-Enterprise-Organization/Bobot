@@ -1,0 +1,126 @@
+"""Reads the person's own Jira issues with Jira's REST API. Read-only.
+
+The API token is kept in the macOS Keychain (elsewhere in a file only the person can read),
+never in the settings, the knowledge base or anything Claude sees.
+"""
+import base64
+import json
+import re
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from .. import privacy, settings, store
+
+FIELDS = "summary,description,status,issuetype,priority,labels,assignee,reporter,updated,project,comment"
+SERVICE = "bobot-jira"
+
+
+class JiraError(RuntimeError):
+    pass
+
+
+def save_token(email: str, token: str):
+    if not re.fullmatch(r"[\w=+/.~-]{8,}", token) or not re.fullmatch(r"[^\s\"'\\]+@[^\s\"'\\]+", email):
+        raise ValueError("That does not look like an email address and an API token")
+    if shutil.which("security"):  # on stdin, so the token never shows in the process list
+        done = subprocess.run(["security", "-i"], input=f'add-generic-password -U -s {SERVICE} -a "{email}" -w "{token}"\n', text=True, capture_output=True)
+        if done.returncode or token_for(email) != token:
+            raise JiraError("The Keychain did not take the token")
+    else:
+        path = settings.home() / "jira-token"
+        path.touch(mode=0o600)
+        path.write_text(token)
+
+
+def token_for(email: str) -> str:
+    if shutil.which("security"):
+        return subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", email, "-w"], text=True, capture_output=True).stdout.strip()
+    path = settings.home() / "jira-token"
+    return path.read_text().strip() if path.exists() else ""
+
+
+def _get(path: str, **query) -> dict:
+    cfg = settings.load()
+    token = token_for(cfg["jira_email"]) if cfg["jira_site"] and cfg["jira_email"] else ""
+    if not token:
+        raise JiraError("Jira is not connected. Run: bobot connect jira")
+    req = urllib.request.Request(f"https://{cfg['jira_site']}{path}?{urllib.parse.urlencode(query)}", headers={
+        "Accept": "application/json", "Authorization": "Basic " + base64.b64encode(f"{cfg['jira_email']}:{token}".encode()).decode()})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise JiraError("Jira refused the email or token. Run: bobot connect jira" if e.code in (401, 403) else f"Jira answered {e.code}") from None
+    except (urllib.error.URLError, OSError) as e:
+        raise JiraError(f"Could not reach Jira: {e}") from None
+
+
+def whoami() -> str:
+    return _get("/rest/api/3/myself").get("displayName", "")
+
+
+def plain(node) -> str:
+    """Atlassian's document format as plain text."""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, list):
+        return "".join(plain(n) for n in node)
+    if not isinstance(node, dict):
+        return ""
+    kind, attrs = node.get("type"), node.get("attrs") or {}
+    if kind == "text":
+        return node.get("text", "")
+    if kind == "hardBreak":
+        return "\n"
+    if kind in ("mention", "emoji", "status", "inlineCard"):
+        return str(attrs.get("text") or attrs.get("url") or "")
+    inner = plain(node.get("content") or [])
+    if kind == "listItem":
+        return "- " + inner
+    return inner + ("\n" if kind in ("paragraph", "heading", "codeBlock", "tableRow", "blockquote") else " " if kind in ("tableCell", "tableHeader") else "")
+
+
+def save(issue: dict, site: str):
+    f = issue["fields"]
+
+    def name(field, key="name"):
+        return (f.get(field) or {}).get(key) or ""
+
+    comments = (f.get("comment") or {}).get("comments") or []
+    body = "\n".join([
+        f"{issue['key']} {f.get('summary', '')}", f"Status: {name('status')}. Type: {name('issuetype')}. Priority: {name('priority')}.",
+        f"Assignee: {name('assignee', 'displayName')}. Reporter: {name('reporter', 'displayName')}. Labels: {', '.join(f.get('labels') or [])}.",
+        plain(f.get("description")), *[f"Comment by {(c.get('author') or {}).get('displayName', '')}: {plain(c.get('body'))}" for c in comments]])
+    updated = f.get("updated") or ""
+    try:
+        when = time.mktime(time.strptime(updated[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        when = time.time()
+    meta = {"key": issue["key"], "status": name("status"), "type": name("issuetype"), "priority": name("priority"),
+            "assignee": name("assignee", "displayName"), "project": name("project"), "url": f"https://{site}/browse/{issue['key']}"}
+    store.kb("jira").put(f"jira:{issue['key']}", "issue", f"{issue['key']} {f.get('summary', '')}", privacy.redact(body),
+                         name("project", "key") or issue["key"].split("-")[0], when, len(body), updated, meta)
+
+
+def sync(progress=lambda text: None) -> dict:
+    """Issues the person has, raised or watches: half a year the first time, what changed after that."""
+    cfg, st, n, page = settings.load(), store.state(), 0, None
+    started, last = time.time(), st.note("jira_read")
+    # Minutes back from now, so the time zone of the Jira profile does not matter
+    window = f"-{int((started - last) / 60) + 10}m" if last else "-180d"
+    jql = f"(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= {window} ORDER BY updated DESC"
+    while n < 2000:
+        out = _get("/rest/api/3/search/jql", jql=jql, fields=FIELDS, maxResults=100, **({"nextPageToken": page} if page else {}))
+        for issue in out.get("issues", []):
+            save(issue, cfg["jira_site"])
+            n += 1
+        progress(f"{n} issues")
+        page = out.get("nextPageToken")
+        if not page or out.get("isLast"):
+            break
+    st.set_note("jira_read", started)
+    return {"issues": n}

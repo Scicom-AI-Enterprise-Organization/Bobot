@@ -1,0 +1,101 @@
+import { toast } from "@aies-application/scicom-design-system/components";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export type Source = "local" | "teams" | "jira";
+export const SOURCE_NAME: Record<Source, string> = { local: "This computer", teams: "Teams", jira: "Jira" };
+
+export type Run = { id: number; job: string; status: "running" | "done" | "failed"; detail: string; started: number; ended: number | null; calls: number; cost: number };
+export type Settings = Record<string, string | number | boolean | string[] | number[]>;
+export type Stats = { items: number; entities: number; edges: number; groups: number; newest: number | null };
+export type Overview = {
+  me: string; sources: Record<Source, Stats>; folders: number; kept_private: number; messages: number;
+  drafts: Record<string, number>; chats: Record<string, number>; active: string[]; runs: Run[]; settings: Settings; working_hours: boolean; style: boolean;
+};
+export type Policy = "ignore" | "draft" | "auto";
+export type Chat = {
+  id: string; kind: string; title: string; muted: number; policy: Policy; policy_by: "you" | "bobot"; reason: string; use_local: number;
+  relationship: string; tone: string; last_ts: number; messages: number; mine: number;
+};
+export type Message = { chat: string; ts: number; who: string; me: number; text: string; re: string };
+export type Lookup = { question: string; source: string; answer: string; sure: boolean; facts: { fact: string; ref: string }[] };
+export type Draft = {
+  id: number; chat: string; title: string; kind: string; status: string; text: string; original: string; confidence: number; why: string; updated: number; last: Message[];
+  trace: { sources?: string[]; plan?: { reason: string }; found?: Lookup[]; problems?: string[]; handover?: { session: string; title: string; note: string } | null };
+};
+export type Agent = { name: string; num: number; agent: string; status: string; folder: string; model: string; goal: string };
+export type Handover = { id: number; session: string; title: string; status: string; result: string; created: number };
+
+export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const r = await fetch(`/api${path}`, {
+    method,
+    headers: { "x-bobot": "1", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const out = await r.json().catch(() => ({ detail: "Bobot did not answer" }));
+  if (!r.ok) throw new Error(typeof out.detail === "string" ? out.detail : "That did not work");
+  return out as T;
+}
+
+/** Loads a path, again every `every` ms if given. The newest request wins. */
+export function useApi<T>(path: string | null, every = 0) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState("");
+  const turn = useRef(0);
+  const load = useCallback(async () => {
+    if (!path) return;
+    const mine = ++turn.current;
+    try {
+      const d = await api<T>(path);
+      if (mine === turn.current) { setData(d); setError(""); }
+    } catch (e) {
+      if (mine === turn.current) setError((e as Error).message);
+    }
+  }, [path]);
+  useEffect(() => {
+    setData(null);
+    void load();
+    if (!every) return;
+    const t = setInterval(() => { if (!document.hidden) void load(); }, every);
+    return () => clearInterval(t);
+  }, [load, every]);
+  return { data, error, reload: load, setData };
+}
+
+/** Runs an action and says what happened. Returns undefined when it failed. */
+export async function act<T>(work: Promise<T>, done?: string): Promise<T | undefined> {
+  try {
+    const out = await work;
+    if (done) toast.success(done);
+    return out;
+  } catch (e) {
+    toast.error((e as Error).message);
+  }
+}
+
+export const JOB_NAME: Record<string, string> = {
+  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style",
+};
+export const jobName = (job: string) => JOB_NAME[job] ?? job.charAt(0).toUpperCase() + job.slice(1);
+
+export function ago(seconds: number | null | undefined) {
+  if (!seconds) return "never";
+  const s = Date.now() / 1000 - seconds;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+export const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1e3)} KB`);
+
+/** A finished run's result is JSON: turn it into words. */
+export function runDetail(r: Run) {
+  if (r.status !== "done") return r.detail || "Starting";
+  try {
+    const words = (o: Record<string, unknown>): string[] => Object.entries(o).flatMap(([k, v]) =>
+      v && typeof v === "object" ? words(v as Record<string, unknown>) : v === 0 || v === "" || v === null || v === false ? [] : [`${k.replaceAll("_", " ")} ${typeof v === "number" ? v.toLocaleString("en") : v}`]);
+    return words(JSON.parse(r.detail)).join(" · ") || "Nothing new";
+  } catch {
+    return r.detail;
+  }
+}

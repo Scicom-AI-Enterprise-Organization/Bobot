@@ -1,0 +1,152 @@
+"""Runs the work: on request, and by itself when autopilot is on."""
+import contextlib
+import json
+import logging
+import threading
+import time
+
+from . import engine, learn, reply, settings, store
+from .ingest import jira, local, teams
+
+log = logging.getLogger("bobot")
+_active: dict[str, int] = {}
+_lock = threading.Lock()
+
+
+def _local(p):
+    return {"scan": local.scan(p), "learn": learn.learn_local(p)}
+
+
+def _teams(p):
+    return {"read": teams.sync(p), "learn": learn.learn_teams(p)}
+
+
+def _jira(p):
+    return {"read": jira.sync(p), "learn": learn.learn_jira(p)}
+
+
+def _first(p):
+    out = {}
+    for name, label, job in (("local", "This computer", _local), ("teams", "Teams", _teams), ("jira", "Jira", _jira)):
+        if name == "jira" and not settings.load()["jira_enabled"]:
+            continue
+        try:
+            out[name] = job(lambda t, label=label: p(f"{label}: {t}"))
+        except Exception as e:  # one source that is not connected must not stop the others
+            log.exception(name)
+            out[name] = {"error": str(e)[:300]}
+    return out
+
+
+def _poll(p):
+    p("Looking at Teams")
+    out = teams.poll()
+    out["replies"] = _answer(out.pop("chats"), p)
+    return out
+
+
+def _answer(chats, p):
+    st, n = store.state(), {"drafted": 0, "sent": 0, "skipped": 0, "failed": 0}
+    if settings.load()["reply_mode"] == "off":
+        return n
+    for c in chats:
+        row = st.one("SELECT last_ts,handled_ts,title,policy FROM chats WHERE id=?", c)
+        if row["policy"] not in ("draft", "auto") or row["last_ts"] <= row["handled_ts"]:
+            continue
+        try:
+            d = reply.draft(c, step=lambda t: p(f"{row['title']}: {t}"))
+            if not d or d["status"] != "waiting":
+                n["skipped"] += 1
+            elif reply.may_send_alone(d)[0]:
+                n["sent" if reply.claim(d["id"], d["text"], d["updated"], alone=True) and reply.deliver(d["id"])["ok"] else "failed"] += 1
+            else:
+                n["drafted"] += 1
+        except Exception as e:
+            log.exception("draft")
+            n["failed"] += 1
+            n["error"] = str(e)[:200]
+    return n
+
+
+def _style(p):
+    return {"learned": bool(learn.learn_style(p, force=True))}
+
+
+JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style}
+TEAMS_JOBS = {"first", "teams", "poll"}
+NEEDS = {"first": ("jira", "local", "teams"), "local": ("local",), "teams": ("teams",), "jira": ("jira",), "poll": ("teams",), "style": ("style",)}
+
+
+def start(job: str, work=None) -> int:
+    """Start a job in the background and return its run id. The same job never runs twice at once."""
+    work = work or JOBS[job]
+    with _lock:
+        if job in _active:
+            return _active[job]
+        run = _active[job] = store.state().run("INSERT INTO runs(job,status,started) VALUES(?,?,?)", job, "running", time.time())
+    threading.Thread(target=_work, args=(job, run, work), daemon=True, name=f"job-{job}").start()
+    return run
+
+
+def _work(job, run, work):
+    st = store.state()
+    engine.attribute(run)
+    try:
+        with contextlib.ExitStack() as held:
+            for name in NEEDS.get(job, ()):
+                held.enter_context(store.lock(name))
+            out = work(lambda text: st.run("UPDATE runs SET detail=? WHERE id=?", str(text)[:300], run))
+        st.run("UPDATE runs SET status='done', detail=?, ended=? WHERE id=?", json.dumps(out, ensure_ascii=False, default=str)[:2000], time.time(), run)
+    except Exception as e:
+        log.exception(job)
+        st.run("UPDATE runs SET status='failed', detail=?, ended=? WHERE id=?", str(e)[:600], time.time(), run)
+    finally:
+        with _lock:
+            _active.pop(job, None)
+
+
+def active() -> list[str]:
+    return list(_active)
+
+
+def recover():
+    """After a restart nothing is running, and a reply caught half-way may or may not have gone out."""
+    st = store.state()
+    st.run("UPDATE runs SET status='failed', detail='Bobot was stopped', ended=? WHERE status='running'", time.time())
+    st.run("UPDATE drafts SET status='unsure', why='Bobot was stopped while sending: check the chat' WHERE status='sending'")
+
+
+def working_hours(now: float | None = None) -> bool:
+    cfg, t = settings.load(), time.localtime(now)
+    return t.tm_wday in cfg["work_days"] and cfg["work_start"] <= t.tm_hour < cfg["work_end"]
+
+
+def due(now: float) -> list[str]:
+    cfg, st = settings.load(), store.state()
+    if not cfg["autopilot"]:
+        return []
+
+    def since(job):
+        return now - (st.value("SELECT MAX(started) FROM runs WHERE job IN (?,'first')", job) or 0)
+
+    out = []
+    if since("local") > cfg["local_scan_minutes"] * 60:
+        out.append("local")
+    if cfg["jira_enabled"] and since("jira") > cfg["jira_minutes"] * 60:
+        out.append("jira")
+    if working_hours(now) and not TEAMS_JOBS & set(active()):
+        if since("teams") > 86400:
+            out.append("teams")
+        elif since("poll") > cfg["teams_poll_minutes"] * 60:
+            out.append("poll")
+    return out
+
+
+def scheduler(stop: threading.Event):
+    while not stop.wait(20):
+        try:
+            if "first" not in active():
+                for job in due(time.time()):
+                    start(job)
+        except Exception:
+            log.exception("scheduler")
