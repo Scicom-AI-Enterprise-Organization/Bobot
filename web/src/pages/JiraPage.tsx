@@ -19,7 +19,7 @@ const stage = (i: Issue): Stage => {
   return a === "done" || r === "posted" || r === "skipped" || i.closed ? "done" : "new";
 };
 const STAGES: [Stage, string, "default" | "good" | "warn" | "bad", string][] = [
-  ["new", "No agent yet", "default", "Show these"], ["working", "Agents working", "default", "Show these"], ["you", "Needs you", "warn", "Show these"], ["reply", "Reply to post", "warn", "Read and post"], ["done", "Done", "good", "Show these"]];
+  ["new", "Not started", "default", "Show these"], ["working", "Agents working", "default", "Show these"], ["you", "Needs you", "warn", "Show these"], ["reply", "Reply to post", "warn", "Read and post"], ["done", "Done", "good", "Show these"]];
 const tone = (s: string) => (/done|closed|resolved/i.test(s) ? "good" : /progress|review|analysis/i.test(s) ? "info" : /pending|wait|block|hold/i.test(s) ? "warn" : "default");
 
 const MOST = 40; // one card holds about this many
@@ -84,7 +84,7 @@ function Issues({ overview, refresh }: PageProps) {
             </ol>
             {link && !link.connected && <p className="text-sm"><Badge variant="warn" dot>New issues do not come in</Badge> <a className="text-primary-text hover:underline" href="#/jira/replies">Connect Jira with your token</a> so Bobot can read them.</p>}
           </section>
-          <StatStrip>{STAGES.map(([s, label, color, hint]) => <StatCell key={s} label={label} value={views.mine.filter((i) => stage(i) === s).length} tone={color} hint={hint} pressed={only === s}
+          <StatStrip>{STAGES.map(([s, label, color, hint]) => <StatCell key={s} label={label} value={s === "reply" ? overview?.answers ?? 0 : views.mine.filter((i) => stage(i) === s).length} tone={color} hint={hint} pressed={only === s}
             onClick={() => { if (s === "reply") { setOnly(null); setView("replies"); } else { setView("mine"); setStatus([]); setOnly(only === s ? null : s); } }} />)}</StatStrip>
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl aria-label="Which issues" value={view} onValueChange={(v) => { setView(v); setStatus([]); setOnly(null); }} options={[
