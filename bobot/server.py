@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import agents, answers, insights, jobs, learn, reply, rules, settings, store, talk, tickets
+from . import agents, answers, commands, insights, jobs, learn, reply, rules, settings, store, talk, tickets
 from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -421,9 +421,8 @@ def _track():
         pass  # what is known is still shown
 
 
-@app.get("/api/agents/work/{task}")
-def one_work(task: int):
-    _track()
+def _work(task: int) -> dict:
+    """The work, its agent and what was said in the agent's own window."""
     out = agents.one(task)
     if not out:
         raise HTTPException(404, "Bobot does not know this work")
@@ -431,10 +430,33 @@ def one_work(task: int):
         agent = next((s for s in agents.sessions() if s["name"] == out["session"]), None)
     except agents.AgentsError:
         agent = None
+    own = talk.read(agent["id"], out["given"], out["ended"] and out["ended"] + 300) if agent else []  # it answers there right after it closed the card
+    return {**out, "agent": agent, "talk": own, "commands": commands.offered(out, own, agent["folder"]) if agent else []}
+
+
+@app.get("/api/agents/work/{task}")
+def one_work(task: int):
+    _track()
+    out = _work(task)
     keys = {k for k, p in tickets.progress().items() if p["task"] == task}
     found = [{"key": m["key"], "title": r["title"], "url": m["url"]} for r in store.kb("jira").all("SELECT title,meta FROM items") if (m := json.loads(r["meta"]))["key"] in keys]
-    own = talk.read(agent["id"], out["given"], out["ended"] and out["ended"] + 300) if agent else []  # it answers there right after it closed the card
-    return {**out, "agent": agent, "issues": found, "talk": own}
+    return {**out, "issues": found, "ran": commands.ran(task)}
+
+
+class Run(BaseModel):
+    mark: str
+
+
+@app.post("/api/agents/work/{task}/run")
+def run_command(task: int, body: Run):
+    out = _work(task)
+    return {"id": commands.run(out, (out["agent"] or {}).get("folder", ""), out["commands"], body.mark)}
+
+
+@app.post("/api/agents/commands/{command}/stop")
+def stop_command(command: int):
+    commands.stop(command)
+    return {"ok": True}
 
 
 class Say(BaseModel):

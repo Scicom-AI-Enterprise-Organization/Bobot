@@ -1084,3 +1084,40 @@ def test_the_agents_own_window(home, tmp_path, monkeypatch):
     at = lambda sec: 1798596000 + sec
     assert [(m["me"], m["text"]) for m in talk.read(sid, at(3), at(20))] == [(True, "use dev x"), (False, "**Done**")]
     assert len(talk.read(sid, at(3))) == 3 and talk.read("../x", 0) == [] and talk.read("", 0) == []
+
+
+def test_a_command_runs_only_as_it_was_shown(home, tmp_path, monkeypatch):
+    from bobot import agents, commands, store
+    told, script = [], tmp_path / "go.sh"
+    monkeypatch.setattr(agents, "say", lambda task, text: told.append((task, text)))
+    script.write_text("echo hello; echo password=not-a-real-one; exit 3\n")
+    cmd = f"bash {script}"
+    assert commands.find(f"To finish, run: {cmd}\nIt saves") == [cmd] and commands.find(f"**Run this here:**\n```\n! {cmd}\n```") == [cmd]
+    assert commands.find("In the long run: nothing changes\nWow! great\n- run the tests: all pass") == []
+    note = {"task": 5, "status": "blocked", "note": f"run: {cmd}"}
+    offers = commands.offered(note, [{"me": True, "text": "! rm -rf /tmp/x"}, {"me": False, "text": "! echo old"}, {"me": False, "text": f"! {cmd}"}], str(tmp_path))
+    assert [o["command"] for o in offers] == [cmd] and "echo hello" in offers[0]["scripts"][0]["text"]
+    assert commands.offered({**note, "status": "todo"}, [], str(tmp_path)) == []
+
+    def end():
+        for _ in range(100):
+            if told:
+                return commands.ran(5)[0]
+            time.sleep(0.05)
+    commands.run(note, str(tmp_path), offers, offers[0]["mark"])
+    row = end()
+    assert row["status"] == "failed" and row["code"] == 3 and "hello" in row["output"] and "not-a-real" not in row["output"] + told[0][1] and "code 3" in told[0][1]
+    script.write_text("echo changed\n")
+    with pytest.raises(ValueError, match="changed"):
+        commands.run(note, str(tmp_path), commands.offered(note, [], str(tmp_path)), offers[0]["mark"])
+    told.clear()
+    script.write_text("echo on; sleep 30\n")
+    offers = commands.offered(note, [], str(tmp_path))
+    id_ = commands.run(note, str(tmp_path), offers, offers[0]["mark"])
+    with pytest.raises(ValueError, match="already"):
+        commands.run(note, str(tmp_path), offers, offers[0]["mark"])
+    commands.stop(id_)
+    assert end()["status"] == "stopped" and "stopped" in told[0][1]
+    store.state().run("UPDATE commands SET status='running'")
+    commands.recover()
+    assert commands.ran(5)[0]["status"] == "unknown"

@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import agents, answers, engine, learn, reply, settings, store, tickets
+from . import agents, answers, commands, engine, learn, reply, settings, store, tickets
 from .ingest import jira, local, teams
 
 log = logging.getLogger("bobot")
@@ -111,6 +111,7 @@ def active() -> list[str]:
 
 def recover():
     """After a restart nothing is running, and a reply caught half-way may or may not have gone out."""
+    commands.recover()
     st = store.state()
     st.run("UPDATE runs SET status='failed', detail='Bobot was stopped', ended=? WHERE status='running'", time.time())
     st.run("UPDATE drafts SET status='unsure', why='Bobot was stopped while sending: check the chat' WHERE status='sending'")

@@ -61,7 +61,7 @@ def hand_over(session: str, title: str, note: str, chat: str = "", origin: str =
     own = own and own + "\n\n"
     before = {t["id"] for t in _call("/api/state").get("tasks") or []}
     _op("task_add", title=title, assign=session,
-        note=own + note.strip()[:3750 - len(own)] + "\n\nHanded over from Bobot. When done, put the result in this card's note: Bobot reads it from there.")
+        note=own + note.strip()[:3640 - len(own)] + "\n\nHanded over from Bobot. When done, put the result in this card's note: Bobot reads it from there. " + ASK)
     new = [t["id"] for t in _call("/api/state").get("tasks") or [] if t["id"] not in before and t["title"] == title]
     task = max(new, default=None)
     hid = store.state().run("INSERT INTO handovers(task,session,title,note,chat,origin,created) VALUES(?,?,?,?,?,?,?)",
@@ -69,6 +69,7 @@ def hand_over(session: str, title: str, note: str, chat: str = "", origin: str =
     return {"id": hid, "task": task}
 
 
+ASK = "If the user must run a command, put it alone on a line that starts with `! `: they get a button for it."
 STARTED = re.compile(r"#(\d+) .*: (?:to do|blocked) → in progress\b")
 
 
@@ -144,7 +145,7 @@ def say(task: int, text: str):
         raise AgentsError(f"{w['session'] or 'The agent'} is not running now")
     _op("send", to=w["session"], message=f"About your card #{task} on the board, written by the user in Bobot:\n\n{text[:6000]}\n\n"
         + (f"{rules.text('work')}\n\n" if rules.text("work") else "") +
-        "Move the card to doing when you go on with it. Answer in the card's note, where the user reads it: done with the result, or blocked with what you need.")
+        "Move the card to doing when you go on with it. Answer in the card's note, where the user reads it: done with the result, or blocked with what you need. " + ASK)
     _news(task, "you", "", text)
     if w["status"] in ("blocked", "done"):
         try:

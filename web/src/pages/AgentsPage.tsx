@@ -34,7 +34,7 @@ function AgentsList() {
         <Alert key={w.task} variant="warn"><TriangleAlert /><AlertTitle>{w.session} needs you: {w.title}</AlertTitle>
           <AlertDescription>
             <p className="line-clamp-2">{w.note || "It did not say why."}</p>
-            <Button asChild className="mt-2" size="sm" variant="outline"><a href={`#/agents/${w.task}`}>Open and reply</a></Button>
+            <Button asChild className="mt-2" size="sm" variant="outline"><a href={`#/agents/${w.task}`}>Open, run or reply</a></Button>
           </AlertDescription></Alert>
       ))}
       {data && <WorkChart work={data.work} runs={data.runs} />}

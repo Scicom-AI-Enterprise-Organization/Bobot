@@ -3,11 +3,12 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { act, type Agent, ago, api, useApi, useUnsent, type Work } from "../api";
 import { HandoverSheet, State } from "./AgentsPage";
+import { Commands, type Offer, type Ran } from "./Commands";
 import { RichText } from "./RichText";
 import { spent, worked } from "./WorkChart";
 
 type News = { ts: number; who: string; status: string; text: string };
-type Full = Work & { asked: string; chat: string; news: News[]; agent: Agent | null; talk: { ts: number; me: boolean; text: string }[]; issues: { key: string; title: string; url: string }[] };
+type Full = Work & { asked: string; chat: string; news: News[]; agent: Agent | null; talk: { ts: number; me: boolean; text: string }[]; commands: Offer[]; ran: Ran[]; issues: { key: string; title: string; url: string }[] };
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DID: Record<string, string> = { doing: "started", done: "finished", blocked: "is stuck and needs you" };
 
@@ -50,6 +51,7 @@ export function WorkPage({ task }: { task: string }) {
         <Said who="Asked" ts={w.given} text={w.asked || w.title} fold />
         {said.map((s) => <Said key={`${s.ts}${s.who}`} {...s} />)}
       </ol>
+      <Commands task={w.task} who={w.session || "The agent"} offers={w.commands} ran={w.ran} changed={reload} />
       <Card className="flex flex-col gap-2 p-4">
         <Label htmlFor="say">Write to {w.session || "the agent"}</Label>
         <Textarea id="say" rows={4} value={text} disabled={!w.agent} onChange={(e) => setText(e.target.value)}

@@ -138,7 +138,7 @@ def give(progress_text=lambda text: None) -> dict:
             continue
         if not set(keys) <= {i["key"] for i in candidates()}:  # turned off, other dates, or given by the person meanwhile
             continue
-        body = "\n\n".join(text[k][:(ROOM - len(rules.text("work"))) // len(keys)] for k in keys)
+        body = "\n\n".join(text[k][:(ROOM - 110 - len(rules.text("work"))) // len(keys)] for k in keys)
         site = settings.load()["jira_site"]
         folder = Path(w["folder"] or "/").expanduser().resolve()
         where = f"\nThe project is most likely {folder}" if folder.is_relative_to(Path.home()) and (folder / ".git").exists() else ""
