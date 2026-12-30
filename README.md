@@ -14,6 +14,7 @@
 - **Checks the agents' work.** It reads every finished result against your rules and sends back what is missing, tells an agent when its pull request conflicts or fails its checks, and reminds one that stopped half-way.
 - **Follows the code, not the agent's word.** Branch, pull request, checks and what production runs are looked up from GitHub and from the running service every few minutes.
 - **Writes the Jira reply with the proof:** the pull request, how it was tested, the live commit. Written only from a result that was checked, and written again when the code moves on. You read it and press Post, for one or for all.
+- **Think an idea through first.** On an issue's page you can talk it over with Bobot. When the idea is clear, Bobot writes the work down, and your click hands it to a running agent or starts a new one through agent-agent.
 - **Moves the issue in Jira,** when you press Move or, if you want, by itself once the fix is live and your reply is posted.
 
 **Answers Teams like you**
@@ -29,6 +30,7 @@
 - **Every unfinished issue, step by step:** agent, fix, pull request, checks, live, reply.
 - **News from your issues:** what other people changed or said in Jira, with what exactly changed in a description. The same news Jira sends to Teams, kept where the work is. A changed description also goes to the agent that has the issue.
 - **Who works for it,** since when and for how long. When an agent needs a command from you, its page has a Run button.
+- **Hear what an agent made.** A sound file an agent names is played on its page as a waveform: press or drag to move in it, go back and forward, slow it down.
 - **Your work in numbers:** when you are active, who asks the most, how long issues take.
 
 **Under it**
@@ -46,6 +48,10 @@
 
 ![An issue whose fix is live: every step done, the status moved in Jira, and the whole story below](docs/images/issue-live.png)
 
+![Thinking an idea through with Bobot, and the work it wrote down, ready to start a new agent](docs/images/talk.png)
+
+**An idea, and no agent for it yet?** Talk it through on the issue's page. Bobot writes the work down, and you choose who does it: a running agent, or a new one in its own folder.
+
 **5. Done.** Once the fix is live, the page shows the commit production runs and how that was checked, your posted reply, the status Bobot moved the issue to, and everything that happened on the way.
 
 ## Teams
@@ -59,7 +65,7 @@
 
 | | |
 | --- | --- |
-| ![Agents](docs/images/agents.png) **Agents:** who works for Bobot, and for how long | ![An agent's work](docs/images/agent.png) **An agent's work:** what it says, a Run button when it needs a command from you, and a box to write to it |
+| ![Agents](docs/images/agents.png) **Agents:** who works for Bobot, and for how long | ![An agent's work](docs/images/agent.png) **An agent's work:** what it says, the sound it made as a waveform you can move in, a Run button when it needs a command from you, and a box to write to it |
 | ![Rules](docs/images/rules.png) **Rules:** what you always want, for agents, for replies or for both | ![Activity](docs/images/activity.png) **Activity:** every run of Bobot itself, and what it used |
 
 ## What it knows, and its settings
@@ -122,6 +128,8 @@ flowchart LR
 - **Never read:** password and key files, hidden folders, and personal papers such as bank statements, payslips and IDs. Keys and passwords found inside other files are removed before anything is stored. This works by names and patterns, so add your own words in Settings if you keep other private things.
 - **What you approve is what is sent, once.** If the draft was rewritten, or anyone wrote in the chat meanwhile, you included, nothing goes out. If Bobot cannot tell whether a message went out, it says so and does not try again.
 - **Agents get work without your click only after you turn on "Solve my issues by itself".** Then Bobot also writes to them by itself: what is missing in a result (at most twice), a pull request that broke, a reminder when one is idle. After four such messages about one piece of work it stops and the work comes to you. Every message is kept on the issue's page.
+- **A new agent starts only from your click,** with the brief you read. Whether it may run commands without asking each time is a box you tick there.
+- **Only real sound files are played:** ones the agent itself named, inside your home folder, not in a hidden or private folder, and checked by their first bytes.
 - **Bobot itself never merges, deploys or posts in Jira.** Agents do what your rules allow them, and a Jira reply goes out only when you press Post. An issue's status changes only when you press Move, or by itself after you turned that on in Settings: then each issue is moved once, so when someone moves it back, that stands.
 - The dashboard listens on this computer only, needs a key that `bobot open` gives your browser, and refuses requests from other websites. Everything is stored in `~/.bobot`, which only you can open. What the agents read is sent to Claude, or to Codex if you choose it, under your account.
 
@@ -160,6 +168,7 @@ flowchart LR
 | `bobot/agents.py` | agent-agent |
 | `bobot/jobs.py`, `bobot/server.py` | The scheduler and the dashboard's API |
 | `bobot/code.py`, `bobot/facts.py` | Look up the branch, the pull request, its checks and what production runs, and keep that fresh |
+| `bobot/chat.py`, `bobot/sound.py` | Thinking an issue through and starting an agent from it; the sound files an agent names |
 | `bobot/pilot.py`, `bobot/needs.py` | What Bobot does by itself between agents and you, and the list of what waits for you |
 | `web/` | The dashboard |
 | `docs/demo.py` | A Bobot with invented data that reaches nobody, for trying a page |

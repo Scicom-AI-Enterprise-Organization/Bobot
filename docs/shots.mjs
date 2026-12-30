@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url)), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const click = (text) => `[...document.querySelectorAll("button,[role=button],a")].find((b) => b.textContent.includes(${JSON.stringify(text)}))?.click()`;
 const open = `document.querySelectorAll("details").forEach((d) => { d.open = true; })`;
-const PAGES = [["overview", "/overview"], ["jira", "/jira"], ["issue", "/jira/APP-214"], ["issue-live", "/jira/APP-203", open], ["post-all", "/jira/replies", click("Post all")], ["rules", "/rules"], ["activity", "/activity"], ["settings", "/settings"], ["replies", "/replies", click("Daniel Lim")], ["jira-replies", "/jira/replies"], ["agents", "/agents", click("7 days")], ["agent", "/agents/43"],
+const PAGES = [["overview", "/overview"], ["jira", "/jira"], ["issue", "/jira/APP-214"], ["issue-live", "/jira/APP-203", open], ["talk", "/jira/APP-208"], ["post-all", "/jira/replies", click("Post all")], ["rules", "/rules"], ["activity", "/activity"], ["settings", "/settings"], ["replies", "/replies", click("Daniel Lim")], ["jira-replies", "/jira/replies"], ["agents", "/agents", click("7 days")], ["agent", "/agents/43"],
   ["insights", "/insights"], ["knowledge", "/knowledge"], ["people", "/people"], ["style", "/style"]];
-const TALL = { overview: 1700, jira: 1900, "issue-live": 2150, issue: 1500, settings: 1500, insights: 1700 }; // the first picture shows the whole page
+const TALL = { overview: 1700, talk: 1750, agent: 1250, jira: 1900, "issue-live": 2150, issue: 1500, settings: 1500, insights: 1700 }; // the first picture shows the whole page
 
 function browser() { // a headless browser of its own when there is one, so the person's Chrome is left alone
   const ls = (d) => { try { return readdirSync(d).sort().reverse().map((n) => join(d, n)); } catch { return []; } };

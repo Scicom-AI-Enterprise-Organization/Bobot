@@ -9,6 +9,8 @@ import { HandoverSheet, State } from "./AgentsPage";
 import { type Answer, AnswerCard, Correct, WAITS } from "./JiraReplies";
 import { plainText, RichText } from "./RichText";
 import { SayBox } from "./SayBox";
+import { type Clip, Sounds } from "./Sound";
+import { Talk } from "./Talk";
 import type { Branch, Verdict } from "./Steps";
 import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
 
@@ -33,6 +35,8 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
         actions={<><Button variant="outline" asChild><a href={i.url} target="_blank" rel="noreferrer">Open in Jira<ExternalLink /></a></Button><Button variant="outline" onClick={() => setGive(true)}>Hand over</Button></>} />
       <Steps i={i} changed={changed} />
       <Code id={i.key} />
+      <IssueSounds id={i.key} />
+      <Talk id={i.key} changed={changed} />
       {i.answer?.status === "posted" && i.answer.posted.includes("focusedCommentId") && <div className="flex flex-wrap items-center gap-3 border border-border bg-card p-4 text-sm"><span className="min-w-0 flex-1 break-words"><span className="font-medium">Your reply in Jira:</span> {i.answer.text}</span><Correct id={i.key} changed={changed} /></div>}
       {i.agent?.task ? (
         <SayBox task={i.agent.task} who={i.agent.session} there={!!i.agent.there} sent={changed} other={() => setGive(true)}
@@ -84,6 +88,12 @@ function steps(i: Full): Step[] {
 }
 const DOT = { done: "border-good-fill bg-good-fill text-white", now: "border-primary bg-primary text-white", you: "border-warn-fill bg-warn-fill text-white", later: "border-border bg-card", skip: "border-border bg-muted text-muted-foreground" };
 const SAID = { done: "done", now: "now", you: "needs you", later: "not yet", skip: "skipped" };
+
+/** The clips the agents of this issue made for the person. */
+function IssueSounds({ id }: { id: string }) {
+  const { data } = useApi<Clip[]>(`/jira/issue/${id}/sounds`, 60000);
+  return <Sounds clips={data ?? []} />;
+}
 
 /** Move the issue to another status in Jira: the ones Jira offers from where it is. */
 function Move({ id, status, auto, changed }: { id: string; status: string; auto: string; changed: () => void }) {

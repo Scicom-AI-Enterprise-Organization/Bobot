@@ -53,6 +53,13 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   return out as T;
 }
 
+/** A file from Bobot, such as a sound an agent made. */
+export async function file(path: string): Promise<Blob> {
+  const r = await fetch(`/api${path}`, { headers: { "x-bobot": KEY } });
+  if (!r.ok) throw new Error(r.status === 401 ? NO_KEY : r.status === 404 ? "This file is not there any more" : "Could not load it");
+  return r.blob();
+}
+
 /** Loads a path, again every `every` ms if given. The newest request wins. */
 export function useApi<T>(path: string | null, every = 0) {
   const [data, setData] = useState<T | null>(null);
@@ -131,7 +138,7 @@ export async function act<T>(work: Promise<T>): Promise<T | undefined> {
 }
 
 export const JOB_NAME: Record<string, string> = {
-  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground", tickets: "Give issues to agents", answers: "Write Jira replies", check: "Check agents' results",
+  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground", tickets: "Give issues to agents", answers: "Write Jira replies", check: "Check agents' results", chat: "Think an issue through",
 };
 export const jobName = (job: string) => JOB_NAME[job] ?? job.charAt(0).toUpperCase() + job.slice(1);
 

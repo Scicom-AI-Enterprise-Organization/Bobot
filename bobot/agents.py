@@ -17,21 +17,34 @@ class AgentsError(RuntimeError):
     pass
 
 
-def _call(path: str, body: dict | None = None):
+def _call(path: str, body: dict | None = None, timeout: int = 8):
     req = urllib.request.Request(settings.load()["agents_url"].rstrip("/") + path,
                                  json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r)
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise AgentsError(f"agent-agent does not answer: {e}") from None
 
 
-def _op(op: str, **args) -> str:
-    out = _call("/op", {"op": op, "args": args})
+def _op(op: str, _timeout: int = 8, **args) -> str:
+    out = _call("/op", {"op": op, "args": args}, **({"timeout": _timeout} if _timeout != 8 else {}))
     if not out.get("ok"):
         raise AgentsError(out.get("text", "agent-agent said no"))
     return out.get("text", "")
+
+
+def start(agent: str, folder: str, name: str, free: bool = False) -> str:
+    """A new session, opened by agent-agent where its settings say terminals open. `free`: it runs commands without asking each time."""
+    return _op("start", 40, agent=agent, cwd=folder, name=name, **({"yolo": "true"} if free else {}))
+
+
+def as_last() -> dict:
+    """Whether the newest session of each kind runs commands without asking: what agent-agent's own dashboard offers as the start."""
+    try:
+        return {k: bool(v) for k, v in (_call("/api/start").get("yolo") or {}).items()}
+    except AgentsError:
+        return {}
 
 
 def sessions() -> list[dict]:

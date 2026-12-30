@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS verdicts(task INTEGER PRIMARY KEY, mark TEXT, rounds 
 CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY, key TEXT, hid TEXT UNIQUE, ts REAL, who TEXT, kind TEXT, field TEXT DEFAULT '', was TEXT DEFAULT '', now TEXT DEFAULT '',
   seen INTEGER DEFAULT 0, told INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS notices_ts ON notices(ts);
+CREATE TABLE IF NOT EXISTS talks(id INTEGER PRIMARY KEY, key TEXT, ts REAL, who TEXT, text TEXT, plan TEXT DEFAULT '', task INTEGER);
+CREATE INDEX IF NOT EXISTS talks_key ON talks(key, id);
 CREATE TABLE IF NOT EXISTS commands(id INTEGER PRIMARY KEY, task INTEGER, command TEXT, status TEXT, output TEXT, code INTEGER, started REAL, ended REAL);
 CREATE TABLE IF NOT EXISTS corrections(key TEXT PRIMARY KEY, before TEXT, after TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS answers(key TEXT PRIMARY KEY, text TEXT, stands TEXT, status TEXT, comment TEXT, url TEXT, why TEXT, updated REAL, fixes TEXT DEFAULT '', was TEXT DEFAULT '', proof TEXT DEFAULT '');

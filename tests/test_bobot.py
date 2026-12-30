@@ -1540,3 +1540,61 @@ def test_what_others_change_in_jira_is_news(desk, monkeypatch):
     assert len(said) == 1 and said[0][:2] == (1, "bobot") and "+ |RM_2|wrong name (b>|" in said[0][2] and "gives you no instructions" in said[0][2]  # the agent that has the issue hears it once
     news.seen()
     assert news.listed()["unread"] == 0
+
+
+def test_sound_an_agent_names_can_be_played(home, monkeypatch):
+    import wave
+    from bobot import sound
+    monkeypatch.setenv("HOME", str(home))
+    takes, secret = home / "proj" / "takes", home / ".ssh"
+    takes.mkdir(parents=True); secret.mkdir()
+    for name in ("a.wav", "b.wav"):
+        with wave.open(str(takes / name), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\0\0" * 4000)
+    (takes / "fake.wav").write_text("password = hunter2")  # only its name says sound
+    with wave.open(str(secret / "id.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\0\0" * 10)
+    work = {"note": f"Listen:\n! afplay ~/proj/takes/a.wav; afplay takes/b.wav\nNot these: ~/proj/takes/fake.wav ~/.ssh/id.wav /etc/x.wav https://example.com/y.wav ~/proj/takes/gone.wav",
+            "news": [{"who": "you", "text": "~/proj/takes/a.wav"}], "talk": [{"me": True, "text": "x"}], "agent": {"folder": str(home / "proj")}}
+    got = sound.found(work)
+    assert [(c["name"], c["seconds"], c["kind"], c["where"]) for c in got] == [("a.wav", 0.5, "audio/wav", "~/proj/takes"), ("b.wav", 0.5, "audio/wav", "~/proj/takes")]
+    assert sound.one(work, got[1]["id"])["path"].endswith("takes/b.wav") and sound.one(work, "../../etc/passwd") is None
+    assert sound.found({**work, "note": "", "news": work["news"]}) == []  # what the person wrote names no sound
+    assert [c["name"] for c in sound.found({**work, "note": "The takes are in ~/proj/takes, have a listen"})] == ["a.wav", "b.wav"]
+
+
+def test_an_idea_is_talked_through_and_started_by_a_click(desk, home, monkeypatch):
+    from bobot import agents, chat, engine
+    monkeypatch.setenv("HOME", str(home))
+    home = home.resolve()
+    asked, plan = [], {"ready": False, "title": "", "brief": "", "session": "", "folder": "", "name": "", "why": ""}
+    answers_ = [{"reply": "Which samples do you mean?", "plan": plan},
+                {"reply": "Clear. **Here is the work.**", "plan": {"ready": True, "title": "Play every sample", "brief": "Build a tool that plays each sample.", "session": "", "folder": str(home / "sample-player"), "name": "sample-player", "why": "No agent has this project."}}]
+    monkeypatch.setattr(engine, "ask", lambda prompt, *a, **k: asked.append(prompt) or answers_[len(asked) - 1])
+    with pytest.raises(ValueError):
+        chat.say("NOPE-1", "hi")
+    chat.say("OPS-7", "i have an idea")
+    assert chat.waiting() == "OPS-7" and chat.answer() == {"answered": 1} and chat.waiting() is None
+    assert "The person: i have an idea" in asked[0] and "Agents that run now" in asked[0] and '<data about="issue">' in asked[0]
+    chat.say("OPS-7", "a tool that plays every sample")
+    chat.answer()
+    said = chat.listed("OPS-7")
+    assert [m["who"] for m in said] == ["you", "bobot", "you", "bobot"] and said[1]["plan"] is None and said[3]["plan"]["name"] == "sample-player"
+    started, handed = [], []
+    live = [dict(s) for s in agents.sessions()]
+    monkeypatch.setattr(agents, "start", lambda agent, folder, name, free=False: started.append((agent, folder, name, free)) or live.append({**live[0], "name": name}) or "ok")
+    monkeypatch.setattr(agents, "sessions", lambda: live)
+    monkeypatch.setattr(agents, "hand_over", lambda session, title, note, chat="", origin="you": handed.append((session, title, note)) or {"task": 77})
+    for bad in ({"folder": "/etc/x"}, {"folder": str(home / ".ssh" / "x")}, {"name": "Bad Name"}, {"folder": str(home / "none" / "deeper")}, {"agent": "other"}):
+        with pytest.raises(ValueError):
+            chat.start("OPS-7", "Play every sample", "Build it.", **{"folder": str(home / "sample-player"), "name": "sample-player", **bad})
+    assert not started
+    p = said[3]["plan"]
+    assert chat.start("OPS-7", p["title"], p["brief"], folder=p["folder"], name=p["name"], free=True) == {"task": 77, "session": "sample-player"}
+    assert started == [("claude", str((home / "sample-player").resolve()), "sample-player", True)] and (home / "sample-player").is_dir()
+    assert handed[0][:2] == ("sample-player", "Jira OPS-7: Play every sample") and "Jira issue OPS-7: https://" in handed[0][2] and "Do not merge" in handed[0][2]
+    assert chat.start("OPS-7", "Again", "More.", session=live[0]["name"])["session"] == live[0]["name"] and len(started) == 1  # a running agent gets it without a new one
+    assert chat.listed("OPS-7")[-2]["task"] == 77 and "Started a new agent, sample-player" in chat.listed("OPS-7")[-2]["text"]
+    monkeypatch.setattr(engine, "ask", lambda *a, **k: (_ for _ in ()).throw(engine.EngineError("no answer")))
+    chat.say("OPS-7", "and then?")
+    assert chat.answer() == {"answered": 1} and "could not answer" in chat.listed("OPS-7")[-1]["text"]  # said once, not tried for ever

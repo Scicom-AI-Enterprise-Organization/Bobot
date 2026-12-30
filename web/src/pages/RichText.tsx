@@ -47,16 +47,46 @@ function table(lines: string[], i: number): [ReactNode, number] {
   ), at];
 }
 
-/** Markdown as agents and Jira write it: headings, lists, tables, code, quotes, links. */
-export function RichText({ text }: { text: string }) {
+const HEAD = ["mt-3 text-lg font-semibold text-foreground", "mt-3 text-base font-semibold text-foreground", "mt-2 font-semibold text-foreground", "mt-1 font-medium text-foreground"];
+
+/** Other people's words that were quoted to an agent, between <name> and </name>. Lines that start with + or - are shown as added and removed. */
+function quoted(name: string, lines: string[], key: number): ReactNode {
+  if (!lines.filter((l) => l.trim()).every((l) => /^[+-] /.test(l))) return (
+    <div key={key} className="my-2 border border-border">
+      <div className="border-b border-border bg-muted px-3 py-1 text-xs text-muted-foreground">Quoted: {name}</div>
+      <div className="px-3 py-2"><RichText text={lines.join("\n")} /></div>
+    </div>
+  );
+  return (
+    <div key={key} className="my-2 border border-border">
+      <div className="border-b border-border bg-muted px-3 py-1 text-xs text-muted-foreground">Quoted: {name}</div>
+      <div className="flex flex-col font-mono text-xs">{lines.map((l, n) => {
+        const mark = /^[+-] /.test(l) ? l[0] : "";
+        return <div key={n} className={`px-3 py-0.5 break-words whitespace-pre-wrap ${mark === "+" ? "bg-good-fill/15" : mark === "-" ? "bg-bad-fill/15" : ""}`}>
+          {mark && <><span aria-hidden>{mark === "+" ? "+ " : "− "}</span><span className="sr-only">{mark === "+" ? "Added: " : "Removed: "}</span></>}{mark ? l.slice(2) : l || " "}</div>;
+      })}</div>
+    </div>
+  );
+}
+
+/** Markdown as agents and Jira write it: headings, lists, tables, code, quotes, links. `after` can put something under a line, such as a player for a sound file it names. */
+export function RichText({ text, after }: { text: string; after?: (line: string) => ReactNode }) {
   const lines = text.replace(/\r/g, "").split("\n"), out: ReactNode[] = [];
   for (let i = 0; i < lines.length; ) {
-    const line = lines[i].trimEnd(), fence = /^\s*```/.test(line);
+    const line = lines[i].trimEnd(), fence = /^\s*(```|~~~)\s*([\w+-]*)\s*$/.exec(line), tag = /^\s*<([a-z][\w-]*)>\s*$/.exec(line);
     if (fence) {
       let end = i + 1;
-      while (end < lines.length && !/^\s*```\s*$/.test(lines[end])) end++;
-      out.push(<pre key={i} className="my-1 max-w-full overflow-x-auto border border-border bg-background p-3 font-mono text-xs">{lines.slice(i + 1, end).join("\n")}</pre>);
+      while (end < lines.length && !new RegExp(`^\\s*${fence[1]}\\s*$`).test(lines[end])) end++;
+      out.push(<div key={i} className="my-2 border border-border">
+        {fence[2] && <div className="border-b border-border bg-muted px-3 py-1 font-mono text-xs text-muted-foreground">{fence[2]}</div>}
+        <pre className="max-w-full overflow-x-auto bg-background p-3 font-mono text-xs">{lines.slice(i + 1, end).join("\n")}</pre></div>);
       i = end + 1;
+      continue;
+    }
+    const close = tag ? lines.findIndex((l, n) => n > i && l.trim() === `</${tag[1]}>`) : -1;
+    if (tag && close > i) {
+      out.push(quoted(tag[1], lines.slice(i + 1, close), i));
+      i = close + 1;
       continue;
     }
     if (pipes(line) > 1 && line.trimStart().startsWith("|") && lines[i + 1]?.includes("|") && RULER.test(lines[i + 1])) {
@@ -64,12 +94,17 @@ export function RichText({ text }: { text: string }) {
       out.push(node); i = next;
       continue;
     }
-    const head = /^\s*#{1,6}\s+(.*)$/.exec(line), item = /^(\s*)(?:[-*+•]|(\d+)\\?[.)])\s+(.*)$/.exec(line), quote = /^\s*>\s?(.*)$/.exec(line);
-    out.push(/^\s*(-{3,}|\*{3,}|_{3,})$/.test(line) ? <hr key={i} className="my-2 border-border" />
-      : head ? <span key={i} className="mt-1 block font-medium">{parts(head[1])}</span>
-      : item ? <span key={i} className="flex gap-2" style={{ paddingLeft: `${Math.min(4, item[1].length / 2)}rem` }}><span className="tabular-nums" aria-hidden={!item[2]}>{item[2] ? `${item[2]}.` : "•"}</span><span className="min-w-0">{parts(item[3])}</span></span>
+    const head = /^\s*(#{1,6})\s+(.*?)\s*#*$/.exec(line), item = /^(\s*)(?:[-*+•]|(\d+)\\?[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/.exec(line), quote = /^\s*>\s?(.*)$/.exec(line), run = /^\s*`?!\s+(\S.*?)`?$/.exec(line);
+    out.push(/^\s*(-{3,}|\*{3,}|_{3,})$/.test(line) ? <hr key={i} className="my-3 border-border" />
+      : head ? <div key={i} role="heading" aria-level={Math.min(6, head[1].length + 2)} className={HEAD[Math.min(3, head[1].length - 1)]}>{parts(head[2])}</div>
+      : run ? <code key={i} className="my-1 block border border-border bg-background px-3 py-1.5 font-mono text-xs break-all text-foreground" title="A command to run in a terminal">{run[1]}</code>
+      : item ? <span key={i} className="flex gap-2 py-0.5" style={{ paddingLeft: `${Math.min(4, item[1].length / 2)}rem` }}>
+          <span className="shrink-0 tabular-nums text-muted-foreground" aria-hidden={!item[2] && !item[3]}>{item[3] ? (item[3] === " " ? "☐" : "☑") : item[2] ? `${item[2]}.` : "•"}</span>
+          {item[3] && <span className="sr-only">{item[3] === " " ? "To do: " : "Done: "}</span>}<span className="min-w-0">{parts(item[4])}</span></span>
       : quote ? <span key={i} className="block border-l-2 border-border pl-3 text-muted-foreground">{parts(quote[1])}</span>
       : <span key={i} className="block min-h-2">{parts(line)}</span>);
+    const more = after?.(line);
+    if (more) out.push(<div key={`after${i}`}>{more}</div>);
     i++;
   }
   return <>{out}</>;

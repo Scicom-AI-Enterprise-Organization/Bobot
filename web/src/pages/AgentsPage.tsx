@@ -6,6 +6,7 @@ import { Bot, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { act, type Agent, ago, api, type Run, useApi, usePart, useTab, type Work } from "../api";
 import type { PageProps } from "../App";
+import { plainText } from "./RichText";
 import { spent, WorkChart, worked } from "./WorkChart";
 import { WorkPage } from "./WorkPage";
 
@@ -34,7 +35,7 @@ function AgentsList() {
       {stuck.map((w) => (
         <Alert key={w.task} variant="warn"><TriangleAlert /><AlertTitle>{w.session} needs you: {w.title}</AlertTitle>
           <AlertDescription>
-            <p className="line-clamp-2">{w.note || "It did not say why."}</p>
+            <p className="line-clamp-2">{plainText(w.note) || "It did not say why."}</p>
             <Button asChild className="mt-2" size="sm" variant="outline"><a href={`#/agents/${w.task}`}>Open, run or reply</a></Button>
           </AlertDescription></Alert>
       ))}
@@ -65,7 +66,7 @@ function AgentsList() {
                 <TableRow key={h.task}>
                   <TableCell className="max-w-80 font-medium whitespace-normal"><a className="text-primary-text hover:underline" href={`#/agents/${h.task}`}>{h.title}</a></TableCell><TableCell>{h.session}</TableCell><TableCell><State s={h.status} /></TableCell>
                   <TableCell className="text-right tabular-nums">{h.started ? spent(worked(h) ?? 0) : ""}</TableCell>
-                  <TableCell className="max-w-160 whitespace-normal text-text-2"><div className="line-clamp-3">{h.note}</div></TableCell><TableCell>{ago(h.given)}</TableCell>
+                  <TableCell className="max-w-160 whitespace-normal text-text-2"><div className="line-clamp-3">{plainText(h.note)}</div></TableCell><TableCell>{ago(h.given)}</TableCell>
                 </TableRow>
               ))}</TableBody>
             </Table>

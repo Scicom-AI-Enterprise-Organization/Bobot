@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
-from . import agents, answers, commands, facts, inbox, insights, issue, jobs, learn, needs, news, pilot, reply, rules, settings, store, talk, tickets
+from . import agents, answers, chat, commands, facts, inbox, insights, issue, jobs, learn, needs, news, pilot, reply, rules, settings, sound, store, talk, tickets
 from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
@@ -515,7 +515,70 @@ def one_work(task: int):
     out = _work(task)
     keys = {k for k, p in tickets.progress().items() if p["task"] == task}
     found = [{"key": m["key"], "title": r["title"], "url": m["url"]} for r in store.kb("jira").all("SELECT title,meta FROM items") if (m := json.loads(r["meta"]))["key"] in keys]
-    return {**out, "issues": found, "ran": commands.ran(task)}
+    return {**out, "issues": found, "ran": commands.ran(task), "sounds": [{k: v for k, v in c.items() if k != "path"} for c in sound.found(out)]}
+
+
+@app.get("/api/agents/work/{task}/sound/{clip}")
+def work_sound(task: int, clip: str):
+    """A sound file the agent of this work named. The page plays it."""
+    c = sound.one(_work(task), clip)
+    if not c:
+        raise HTTPException(404, "This sound is not there any more")
+    return FileResponse(c["path"], media_type=c["kind"], headers={"Cache-Control": "no-store"})
+
+
+class Words(BaseModel):
+    text: str
+
+
+class Brief(BaseModel):
+    title: str
+    brief: str
+    session: str = ""
+    folder: str = ""
+    name: str = ""
+    agent: Literal["claude", "codex"] = "claude"
+    free: bool = False
+
+
+@app.get("/api/jira/issue/{key}/chat")
+def issue_chat(key: str):
+    try:
+        who = [{"name": s["name"], "status": s["status"], "folder": s["folder"]} for s in agents.sessions()]
+    except agents.AgentsError:
+        who = []
+    return {"messages": chat.listed(key), "busy": "chat" in jobs.active() or chat.waiting() == key, "agents": who, "free": agents.as_last() if who else {}}
+
+
+@app.post("/api/jira/issue/{key}/chat")
+def issue_chat_say(key: str, body: Words):
+    chat.say(key, body.text)
+    return {"run": jobs.start("chat")}
+
+
+@app.post("/api/jira/issue/{key}/chat/clear")
+def issue_chat_clear(key: str):
+    chat.clear(key)
+    return {"ok": True}
+
+
+@app.post("/api/jira/issue/{key}/chat/start")
+def issue_chat_start(key: str, body: Brief):
+    """The person's click starts the work Bobot wrote down, with a running agent or a new one."""
+    return chat.start(key, body.title, body.brief, body.session, body.folder, body.name, body.agent, body.free)
+
+
+@app.get("/api/jira/issue/{key}/sounds")
+def issue_sounds(key: str):
+    """Every clip the agents of an issue made, newest work first."""
+    out = []
+    for task in reversed((tickets.progress().get(key) or {}).get("tasks") or []):
+        try:
+            w = _work(task)
+        except HTTPException:
+            continue
+        out += [{**{k: v for k, v in c.items() if k != "path"}, "task": task, "session": w["session"]} for c in sound.found(w)]
+    return out
 
 
 class Run(BaseModel):

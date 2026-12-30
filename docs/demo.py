@@ -18,7 +18,7 @@ from datetime import datetime
 os.environ["BOBOT_HOME"] = tempfile.mkdtemp(prefix="bobot-demo-")
 atexit.register(shutil.rmtree, os.environ["BOBOT_HOME"], ignore_errors=True)
 
-from bobot import agents, code, commands, engine, facts, issue, jobs, needs, pilot, rules, server, settings, store, talk  # noqa: E402
+from bobot import agents, code, commands, engine, facts, issue, jobs, needs, pilot, rules, server, settings, sound, store, talk  # noqa: E402
 from bobot.ingest import jira, teams  # noqa: E402
 
 NOW, HOUR, DAY = time.time(), 3600, 86400
@@ -204,6 +204,27 @@ jobs.scheduler, jobs.working_hours = lambda stop: None, lambda *_: True
 jira.connected, issue.refresh, talk.read = lambda: True, lambda key: None, lambda *_a, **_k: []
 issue._read = type("Read", (dict,), {"get": lambda self, key, default=None: {"at": time.time() - 20, "why": ""}})()
 agents.sessions, agents.track = lambda: SESSIONS, lambda: None
+# A clip the stuck agent made (a few made-up tones), and a talk about an idea
+import math  # noqa: E402
+import struct  # noqa: E402
+import wave  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+CLIP = Path(os.environ["BOBOT_HOME"]) / "map-load.wav"
+with wave.open(str(CLIP), "wb") as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)  # noqa: E702
+    R = random.Random(4)
+    for burst in range(14):
+        loud, long, pitch = R.uniform(0.25, 0.95), R.randint(2500, 8000), R.uniform(140, 320)
+        w.writeframes(b"".join(struct.pack("<h", int(32000 * loud * math.sin(math.pi * n / long) * math.sin(2 * math.pi * pitch * n / 16000) * (0.6 + 0.4 * math.sin(n / 90)))) for n in range(long)))
+        w.writeframes(b"\0\0" * R.randint(600, 2600))
+sound.found = lambda work: [{"id": "demo", "name": "support-call-about-the-map.wav", "said": "", "where": "~/parcel-app/out", "size": CLIP.stat().st_size, "seconds": 6.0, "kind": "audio/wav", "path": str(CLIP)}] if work.get("task") == 43 else []
+PLAN = {"ready": True, "title": "Late-parcel message by SMS or email", "name": "parcel-notify", "session": "", "folder": "~/Documents/parcel-notify", "why": "No running agent works on messages to customers, so this starts as its own small project.",
+        "brief": "GOAL\nWhen a parcel is more than a day late, send the customer one message, by SMS or by email, as they chose in their profile.\n\nWHAT IS KNOWN\nThe wording is not decided: put it in one file so it can be changed without code.\n\nTEST\nUnit tests for who gets a message and when. Send nothing to real customers.\n\nDONE\nA pull request with the tests passing and a short README."}
+for n, (ago, who, text, plan) in enumerate(((0.3, "you", "idea: let the customer choose sms or email for the late message. no agent has this i think, can we start one?", None),
+                                            (0.28, "bobot", "Yes. **Nobody has it:** falcon, hawk and wren all work on the app itself, and the messages are their own small service.\n\nTwo things I kept open:\n- **The wording** is still yours to choose, so it goes in one file.\n- **Nothing is sent to real customers** while it is built.\n\nThe work is written down below. Change what you like, then start it.", PLAN))):
+    st.run("INSERT INTO talks(key,ts,who,text,plan) VALUES('APP-208',?,?,?,?)", NOW - ago * HOUR, who, text, json.dumps(plan) if plan else "")
+agents.as_last = lambda: {"claude": True}
 pilot.soon = pilot.look = lambda *_a: None
 jira.moves = lambda key: [{"id": str(n), "name": s, "to": s, "kind": k} for n, (s, k) in enumerate((("In development", "indeterminate"), ("Ready to review", "indeterminate"), ("Monitoring", "indeterminate"), ("Done", "done"), ("Rejected", "done")))]
 jira.move = off

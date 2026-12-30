@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import agents, answers, commands, engine, learn, pilot, reply, settings, store, tickets
+from . import agents, answers, chat, commands, engine, learn, pilot, reply, settings, store, tickets
 from .ingest import jira, local, teams
 
 log = logging.getLogger("bobot")
@@ -74,7 +74,7 @@ def _style(p):
     return {"learned": bool(learn.learn_style(p, force=True))}
 
 
-JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style, "tickets": tickets.give, "answers": lambda p: answers.write(p, every=True), "check": pilot.check}
+JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style, "tickets": tickets.give, "answers": lambda p: answers.write(p, every=True), "check": pilot.check, "chat": chat.answer}
 TEAMS_JOBS = {"first", "teams", "poll"}
 NEEDS = {"first": ("jira", "local", "teams"), "local": ("local",), "teams": ("teams",), "jira": ("jira",), "poll": ("teams",), "style": ("style",), "tickets": ("tickets",), "answers": ("answers",), "check": ("check",)}
 

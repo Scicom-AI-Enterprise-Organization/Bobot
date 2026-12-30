@@ -4,12 +4,13 @@ import { useState } from "react";
 import { act, type Agent, ago, api, useApi, type Work } from "../api";
 import { HandoverSheet, State } from "./AgentsPage";
 import { Commands, type Offer, type Ran } from "./Commands";
-import { plainText, RichText } from "./RichText";
+import { RichText } from "./RichText";
 import { SayBox } from "./SayBox";
+import { type Clip, Player, Sounds } from "./Sound";
 import { spent, worked } from "./WorkChart";
 
 type News = { ts: number; who: string; status: string; text: string };
-type Full = Work & { asked: string; chat: string; news: News[]; agent: Agent | null; talk: { ts: number; me: boolean; text: string }[]; commands: Offer[]; ran: Ran[]; issues: { key: string; title: string; url: string }[] };
+type Full = Work & { asked: string; chat: string; news: News[]; agent: Agent | null; talk: { ts: number; me: boolean; text: string }[]; commands: Offer[]; ran: Ran[]; sounds: Clip[]; issues: { key: string; title: string; url: string }[] };
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DID: Record<string, string> = { doing: "started", done: "finished", blocked: "is stuck and needs you" };
 
@@ -25,6 +26,8 @@ export function WorkPage({ task }: { task: string }) {
       who: n.who === "you" ? (n.status === "done" ? "You marked it as finished" : "You") : n.who === "bobot" ? "Bobot, by itself, wrote" : `${n.who} ${n.text && n.status === "doing" ? "wrote" : DID[n.status] ?? "wrote"}` })),
     ...w.talk.map((t) => ({ mine: t.me, ts: t.ts, text: t.text, fold: false, who: t.me ? `You, in ${w.session}'s own window` : `${w.session}, in its own window` })),
   ].sort((a, b) => a.ts - b.ts);
+  // A player right under the line that names the file, the first time each is named in a message
+  const players = (line: string) => { const here = w.sounds.filter((c) => c.said && line.includes(c.said)); return here.length ? <div className="my-1 border border-border bg-card px-3">{here.map((c) => <Player key={c.id} task={w.task} clip={c} />)}</div> : null; };
   const told = w.status === "todo" && w.news[w.news.length - 1]?.who === "you";
   return (
     <>
@@ -41,9 +44,10 @@ export function WorkPage({ task }: { task: string }) {
           <ul className="mt-1">{w.issues.map((i) => <li key={i.key}><a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={`#/jira/${i.key}`}>{i.title}</a></li>)}</ul>
         </AlertDescription></Alert>
       )}
+      <Sounds clips={w.sounds} task={w.task} who={w.session} />
       <ol className="flex flex-col gap-3">
         <Said who="Asked" ts={w.given} text={w.asked || w.title} fold />
-        {said.map((s) => <Said key={`${s.ts}${s.who}`} {...s} />)}
+        {said.map((s) => <Said key={`${s.ts}${s.who}`} {...s} after={s.mine ? undefined : players} />)}
       </ol>
       <Commands task={w.task} who={w.session || "The agent"} offers={w.commands} ran={w.ran} changed={reload} />
       <SayBox task={w.task} who={w.session} there={!!w.agent} sent={reload} other={() => setOther(true)}
@@ -53,12 +57,12 @@ export function WorkPage({ task }: { task: string }) {
   );
 }
 
-function Said({ who, ts, text, mine, fold }: { who: string; ts: number; text: string; mine?: boolean; fold?: boolean }) {
+function Said({ who, ts, text, mine, fold, after }: { who: string; ts: number; text: string; mine?: boolean; fold?: boolean; after?: (line: string) => React.ReactNode }) {
   const [all, setAll] = useState(!fold);
   return (
     <li className={`border-l-2 py-1 pl-4 ${mine ? "border-primary" : "border-border"}`}>
       <div className="text-sm"><span className="font-medium">{who}</span> <span className="text-xs text-muted-foreground">{when(ts)}</span></div>
-      {text && <div className={`mt-1 text-sm break-words text-text-2 ${all ? "" : "line-clamp-3 whitespace-pre-line"}`}>{all ? <RichText text={text} /> : plainText(text)}</div>}
+      {text && <div className={`mt-1 text-sm break-words text-text-2 ${all ? "" : "max-h-16 overflow-hidden"}`}><RichText text={text} after={all ? after : undefined} /></div>}
       {fold && text.length > 240 && <button type="button" className="text-sm text-primary-text hover:underline" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}
     </li>
   );
