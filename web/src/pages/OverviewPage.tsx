@@ -16,7 +16,7 @@ type Home = { needs: Need[]; health: Health[]; today: Did[] };
 const TONE = { bad: ["bg-bad-fill", "Urgent"], warn: ["bg-warn-fill", "Needs you"], info: ["bg-primary", "Ready"] } as const;
 const STATE = { good: "good", warn: "warn", bad: "bad", off: "default" } as const;
 const COLOR: Record<string, string> = { finished: "bg-good-fill", passed: "bg-good-fill", merged: "bg-good-fill", live: "bg-good-fill", posted: "bg-good-fill", "auto-posted": "bg-good-fill", checked: "bg-good-fill",
-  failed: "bg-bad-fill", conflict: "bg-bad-fill", stuck: "bg-bad-fill", "sent-back": "bg-warn-fill", decide: "bg-warn-fill", nudged: "bg-warn-fill" };
+  failed: "bg-bad-fill", conflict: "bg-bad-fill", stuck: "bg-warn-fill", "sent-back": "bg-warn-fill", decide: "bg-warn-fill", nudged: "bg-warn-fill" };
 const SHOWN = 12, DAY_ROWS = 14;
 const clock = (t: number) => new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 

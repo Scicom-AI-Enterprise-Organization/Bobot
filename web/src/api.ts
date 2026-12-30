@@ -150,9 +150,9 @@ export async function act<T>(work: Promise<T>): Promise<T | undefined> {
 }
 
 export const JOB_NAME: Record<string, string> = {
-  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground", tickets: "Give issues to agents", answers: "Write Jira replies", check: "Check agents' results", chat: "Think an issue through",
+  first: "First read", local: "Read this computer", teams: "Read Teams", jira: "Read Jira", poll: "Check for new messages", style: "Learn your style", playground: "Playground", tickets: "Give issues to agents", answers: "Write Jira replies", check: "Check agents' results", chat: "Think an issue through", send: "Send a reply",
 };
-export const jobName = (job: string) => JOB_NAME[job] ?? job.charAt(0).toUpperCase() + job.slice(1);
+export const jobName = (job: string) => JOB_NAME[job] ?? JOB_NAME[job.split(" ")[0]] ?? job.charAt(0).toUpperCase() + job.slice(1);
 
 export function ago(seconds: number | null | undefined) {
   if (!seconds) return "never";

@@ -1,17 +1,21 @@
 import { Badge, TableCell, TableHead } from "@aies-application/scicom-design-system/components";
 
+
 export type Pull = { number: number; url: string; state: string; isDraft: boolean; baseRefName: string; head: string; conflict: boolean; checks: "passed" | "failed" | "running" | "none"; failed: string[]; created: string; merged: string };
 export type Live = { commit: string; url: string; checked: number; command: string; has: boolean | null; why?: string; by: { repo: string; commit: string; url: string; at: number } | null };
 export type Branch = { repo: string; branch: string; url: string; commit: string; commit_url: string; open_url: string; live: Live | null; also: { name: string; url: string }[]; pulls: Pull[] | null; stale?: boolean };
 export type Verdict = { complete: number; missing: string; person: string; rounds: number };
 export type Issue = { id: number; key: string; title: string; status: string; type: string; priority: string; created?: string; assignee: string; project: string; url: string; updated: number; mine?: boolean; closed?: boolean;
-  agent?: { task: number | null; session: string; status: string; note: string; why: string } | null; waiting?: { who: string; text: string; id: string } | null;
-  answer?: { status: string; stands: string; url: string } | null; code: Branch[]; check: Verdict | null };
+  agent?: { task: number | null; session: string; status: string; note: string; why: string; ask?: string } | null; waiting?: { who: string; text: string; id: string } | null; reply?: ReplyNow;
+  answer?: { status: string; stands: string; url: string; updated?: number } | null; code: Branch[]; check: Verdict | null };
+
+/** Where the reply to an issue stands. Bobot works it out by one rule for every page. */
+export type ReplyNow = { kind: "posted" | "waits" | "asked" | "aside" | "own" | "none" | "later"; at?: number; url?: string; who?: string };
+const day = (t?: number) => (t ? new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
 type Tone = "good" | "info" | "warn" | "bad" | "default";
 type Cell = { tone: Tone; label: string; href?: string; out?: boolean; title?: string } | { none: string };
 export const STEPS = ["Agent", "Fix", "Pull request", "Checks", "Live", "Reply"] as const;
-const WAITS = ["waiting", "failed", "unsure", "posting"];
 
 /** The pull request that says most about an issue: an open one, else a merged one. */
 export const pullOf = (code: Branch[]) => { const all = code.flatMap((b) => b.pulls ?? []); return all.find((p) => p.state === "OPEN") ?? all.find((p) => p.state === "MERGED") ?? all[0]; };
@@ -25,10 +29,10 @@ export function settled(i: Issue) {
 
 /** One issue as six steps, from the agent to the reply. Each says where it stands and links to the thing itself. */
 export function cells(i: Issue): Cell[] {
-  const a = i.agent, pr = pullOf(i.code), b = i.code.find((x) => pr && x.pulls?.includes(pr)) ?? i.code[0], r = i.answer?.status ?? "", page = `#/jira/${i.key}`, live = (b?.live ? b : i.code.find((x) => x.live))?.live;
+  const a = i.agent, pr = pullOf(i.code), b = i.code.find((x) => pr && x.pulls?.includes(pr)) ?? i.code[0], page = `#/jira/${i.key}`, live = (b?.live ? b : i.code.find((x) => x.live))?.live;
   const agent: Cell = !a ? { none: "Not given to an agent" }
     : a.status === "person" ? { tone: "warn", label: "Needs you", href: page, title: a.why }
-    : a.status === "blocked" ? { tone: "bad", label: "Stuck", href: `#/agents/${a.task}`, title: `${a.session} needs something from you` }
+    : a.status === "blocked" ? { tone: "warn", label: "Waits for you", href: `#/agents/${a.task}`, title: a.ask ? `${a.session} asks: ${a.ask}` : `${a.session} waits for your answer` }
     : a.status !== "done" ? { tone: "info", label: a.status === "todo" ? "To start" : "Working", href: `#/agents/${a.task}`, title: a.status === "todo" ? `${a.session} has it and has not started` : `${a.session} works on it` }
     : i.check && !i.check.complete ? { tone: "warn", label: "Not complete", href: page, title: `${a.session}: ${i.check.missing}` }
     : { tone: "good", label: i.check ? "Checked" : "Finished", href: `#/agents/${a.task}`, title: i.check ? `${a.session} finished, and Bobot read the result against your rules: complete` : `${a.session} finished` };
@@ -43,8 +47,12 @@ export function cells(i: Issue): Cell[] {
   const lives: Cell = !b ? { none: "Nothing to put live yet" } : !live ? { tone: "default", label: "No check", href: page, title: "Bobot has no way to ask production for this one" }
     : live.has ? { tone: "good", label: "Live", href: live.url, out: true, title: "Asked of the running service" }
     : live.has === false ? { tone: "warn", label: "Not live", href: page, title: "Production runs a version without this fix" } : { tone: "default", label: "Not known", href: page, title: live.why || "Production did not answer" };
-  const reply: Cell = r === "posted" ? { tone: "good", label: "Posted", href: i.answer!.url || i.url, out: true } : WAITS.includes(r) ? { tone: "warn", label: "Post it", href: page, title: "A reply waits for your click" }
-    : r === "skipped" ? { tone: "default", label: "Put aside" } : { none: "No reply written" };
+  const r: ReplyNow = i.reply ?? { kind: "later" };
+  const reply: Cell = r.kind === "posted" ? { tone: "good", label: "Posted", href: r.url, out: true, title: `Posted from Bobot, ${day(r.at)}` } : r.kind === "waits" ? { tone: "warn", label: "Post it", href: page, title: "A reply waits for your click" }
+    : r.kind === "asked" ? { tone: "warn", label: "Asked", href: page, title: `${r.who || "Someone"} asked you in Jira, and no reply is written yet` }
+    : r.kind === "own" ? { tone: "good", label: "You commented", href: r.url, out: true, title: `Your own comment in Jira, ${day(r.at)}` }
+    : r.kind === "aside" ? { tone: "default", label: "Put aside", title: "You put the reply aside" }
+    : r.kind === "none" ? { tone: "default", label: "Not needed", href: page, title: "Bobot found nothing new to tell in Jira" } : { none: "No reply written" };
   return [agent, fix, pull, checks, lives, reply];
 }
 

@@ -141,13 +141,16 @@ def folders(parent: str = ""):
 
 @app.get("/api/jira")
 def issues():
-    work, said = tickets.progress(), {r["key"]: {"status": r["status"], "stands": r["stands"], "url": r["url"]} for r in store.state().all("SELECT key,status,stands,url FROM answers")}
+    work, said = tickets.progress(), {r["key"]: {"status": r["status"], "stands": r["stands"], "url": r["url"], "updated": r["updated"]} for r in store.state().all("SELECT key,status,stands,url,updated FROM answers")}
     code, checks = facts.every(), {r["task"]: r for r in store.state().all("SELECT task,mark,complete,missing,person,rounds FROM verdicts")}
 
     def check(p):
         v = p and checks.get(p.get("task"))
         return v if v and v["mark"] == facts.mark(p.get("note")) else None
-    return [{**(m := json.loads(r["meta"])), "comments": None, "id": r["id"], "title": r["title"], "updated": r["mtime"], "agent": work.get(m.get("key")), "answer": said.get(m.get("key")),
+    def reply(m):
+        a = said.get(m.get("key")) or {}
+        return answers.reply(a.get("status") or "", a.get("updated"), a.get("url") or "", answers.own(m.get("comments"), m.get("url") or ""), m.get("waiting"), m.get("url") or "")
+    return [{**(m := json.loads(r["meta"])), "reply": reply(m), "comments": None, "id": r["id"], "title": r["title"], "updated": r["mtime"], "agent": work.get(m.get("key")), "answer": said.get(m.get("key")),
              "code": code.get(m.get("key")) or [], "check": check(work.get(m.get("key")))}
             for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC LIMIT 1000")]
 
@@ -663,8 +666,10 @@ def put_settings(body: dict):
 
 
 @app.get("/api/runs")
-def runs():
-    return {"active": jobs.active(), "runs": store.state().all("SELECT * FROM runs ORDER BY id DESC LIMIT 100")}
+def runs(page: int = 0, size: int = 25, job: str = "", status: str = "", since: float = 0, q: str = "", busy: bool = False):
+    if page < 1:
+        return {"active": jobs.active(), "runs": store.state().all("SELECT * FROM runs ORDER BY id DESC LIMIT 100")}
+    return {"active": jobs.active(), **jobs.history(page, max(1, min(size, 100)), job, status, since, q, busy)}
 
 
 @app.post("/api/run/{job}")

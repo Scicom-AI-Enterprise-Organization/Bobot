@@ -11,12 +11,12 @@ import { type Answer, AnswerCard, Correct, WAITS } from "./JiraReplies";
 import { plainText, RichText } from "./RichText";
 import { type Clip, Sounds } from "./Sound";
 import { Talk } from "./Talk";
-import { type Branch, type Issue, StepLine, type Verdict } from "./Steps";
+import { type Branch, type Issue, type ReplyNow, StepLine, type Verdict } from "./Steps";
 import { clock, Lanes, type Line, LOOK, spent, workLine } from "./WorkChart";
 
 type Event = { ts: number; kind: string; who: string; text: string; task: number | null; link?: string };
 type Full = { key: string; title: string; status: string; type: string; priority: string; assignee: string; project: string; url: string; mine: boolean; closed: boolean; updated: number; raised: number | null; about: string;
-  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string; there: string } | null; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean; move_live: string; check: (Verdict & { ts: number }) | null; read: { at: number | null; why: string | null } };
+  comments: { who: string; at: string; text: string }[]; agent: { task: number | null; session: string; status: string; note: string; why: string; there: string; ask: string } | null; reply: ReplyNow; work: Work[]; answer: Answer | null; events: Event[]; connected: boolean; move_live: string; check: (Verdict & { ts: number }) | null; read: { at: number | null; why: string | null } };
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DAY = 86400;
 
@@ -48,7 +48,7 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
           {!!clips?.length && <TabsTrigger value="sound">Listen <TabsCount>{clips.length}</TabsCount></TabsTrigger>}
         </TabsList>
         <TabsContent value="now" className={`grid items-start gap-page-gap pt-4 ${side ? "xl:grid-cols-2" : ""}`}>
-      <Talk id={i.key} changed={changed} agent={i.agent?.task ? { task: i.agent.task, session: i.agent.session, status: i.agent.status, there: !!i.agent.there } : undefined} url={i.url} other={() => setGive(true)} />
+      <Talk id={i.key} changed={changed} agent={i.agent?.task ? { task: i.agent.task, session: i.agent.session, status: i.agent.status, there: !!i.agent.there, ask: i.agent.ask } : undefined} url={i.url} other={() => setGive(true)} />
       {side && <div className="flex flex-col gap-page-gap">
       {posted && <div className="flex flex-col gap-2 border border-border bg-card p-4 text-sm">
         <div className="flex flex-wrap items-center gap-3"><span className="font-medium">Your reply in Jira</span><SeeIt url={i.answer!.posted} /><span className="ml-auto"><Correct id={i.key} changed={changed} /></span></div>
@@ -91,20 +91,28 @@ type Step = { name: string; look: "done" | "now" | "you" | "later" | "skip"; tex
 const SeeIt = ({ url }: { url: string }) => <a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={url} target="_blank" rel="noreferrer">{url.includes("atlassian.net") ? "See it in Jira" : "See it"}<ExternalLink className="size-3" /></a>;
 function steps(i: Full): Step[] {
   const a = i.agent?.status ?? "", r = i.answer?.status ?? "", w = i.work, last = w[w.length - 1];
-  const working = a === "todo" || a === "doing", stuck = a === "blocked" || a === "person", written = !!i.answer?.text && r !== "none", posted = r === "posted";
+  const working = a === "todo" || a === "doing", stuck = a === "blocked" || a === "person", written = !!i.answer?.text && r !== "none";
+  const at = i.answer?.updated ?? 0, now = i.reply;
+  const written_ = (look: Step["look"]): Step => ({ name: "Reply written", look, text: look === "done" ? when(at) : "Not yet" });
+  const reply: Step[] = now.kind === "posted" ? [written_("done"), { name: "Reply posted", look: "done", text: when(at), link: now.url }]
+    : now.kind === "waits" ? [written_("done"), { name: "Reply posted", look: "you", text: "Waits for your click" }]
+    : now.kind === "asked" ? [{ name: `${now.who || "Someone"} asked you`, look: "you", text: "No reply is written yet" }, { name: "Reply posted", look: "later", text: "Not yet" }]
+    : now.kind === "own" ? [{ name: "You commented in Jira", look: "done", text: `${when(now.at!)}${r === "none" && at > now.at! ? ". Bobot has nothing new to add" : ""}`, link: now.url }]
+    : now.kind === "aside" ? [written_("done"), { name: "Reply posted", look: "skip", text: "You put it aside" }]
+    : now.kind === "none" ? [{ name: "No reply needed", look: "skip", text: `Bobot found nothing new to tell, ${when(at)}` }]
+    : [written_("later"), { name: "Reply posted", look: "later", text: "Not yet" }];
   const total = w.reduce((n, x) => n + (x.started ? (x.ended ?? Date.now() / 1000) - x.started : 0), 0);
   return [
     { name: "Raised", look: "done", text: i.raised ? when(i.raised) : "Date not known" },
     w.length ? { name: "Given to an agent", look: "done", text: `${[...new Set(w.map((x) => x.session))].join(", ")}, ${when(w[0].given)}` } : { name: "Given to an agent", look: stuck ? "you" : written ? "skip" : "later", text: stuck ? i.agent!.why || "Needs you" : written ? "Not needed so far" : "Not yet" },
     working ? { name: "Agent works on it", look: "now", text: last?.started ? `${spent(total)} so far` : "Not started yet" }
-      : stuck && w.length ? { name: "Agent is stuck", look: "you", text: "It needs you" }
+      : stuck && w.length ? { name: "Agent waits for you", look: "you", text: i.agent?.ask ? `It asks: ${i.agent.ask}` : "It needs your answer" }
       : { name: "Work finished", look: a === "done" ? "done" : written ? "skip" : "later", text: a === "done" ? `After ${spent(total)}` : written ? "No agent work" : "Not yet" },
-    { name: "Reply written", look: written ? "done" : "later", text: written ? when(i.answer!.updated) : r === "none" && i.answer?.updated ? "No reply needed" : "Not yet" },
-    { name: "Reply posted", look: posted ? "done" : written && WAITS.includes(r) ? "you" : "later", link: posted ? i.answer!.posted || i.url : undefined, text: posted ? when(i.answer!.updated) : r === "skipped" ? "You put it aside" : written ? "Waits for your click" : "Not yet" },
+    ...reply,
   ];
 }
 const DOT = { done: "border-good-fill bg-good-fill text-white", now: "border-primary bg-primary text-white", you: "border-warn-fill bg-warn-fill text-white", later: "border-border bg-card", skip: "border-border bg-muted text-muted-foreground" };
-const SAID = { done: "done", now: "now", you: "needs you", later: "not yet", skip: "skipped" };
+const SAID = { done: "done", now: "now", you: "needs you", later: "not yet", skip: "not needed" };
 
 /** Move the issue to another status in Jira: the ones Jira offers from where it is. */
 function Move({ id, status, auto, changed }: { id: string; status: string; auto: string; changed: () => void }) {
@@ -141,14 +149,14 @@ function Steps({ i, code, changed }: { i: Full; code: Branch[]; changed: () => v
     <Card>
       <CardHeader><CardTitle className="flex flex-wrap items-center gap-2">How far it is <Badge dot>{i.status} in Jira</Badge></CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <ol className="grid gap-4 sm:grid-cols-5 sm:gap-0">
+        <ol className="grid gap-4 sm:auto-cols-fr sm:grid-flow-col sm:gap-0">
           {all.map((s, n) => (
             <li key={s.name} className="relative flex gap-3 pr-4 sm:flex-col sm:gap-2">
               {n < all.length - 1 && <span aria-hidden className={`absolute top-3 right-0 left-6 hidden h-0.5 sm:block ${all[n + 1].look === "later" ? "bg-border" : "bg-good-fill"}`} />}
               <span aria-hidden className={`relative grid size-6 shrink-0 place-items-center rounded-full border-2 ${DOT[s.look]}`}>
                 {s.look === "done" ? <Check className="size-3.5" /> : s.look === "you" ? <Hand className="size-3.5" /> : s.look === "skip" ? <Minus className="size-3.5" /> : s.look === "now" ? <span className="size-2 animate-pulse rounded-full bg-white" /> : null}
               </span>
-              <span className="min-w-0 text-sm"><span className={`block ${s.look === "later" || s.look === "skip" ? "text-muted-foreground" : "font-medium"}`}>{s.name}<span className="sr-only">: {SAID[s.look]}</span></span><span className="block text-xs text-muted-foreground">{s.text}</span>{s.link && <span className="block text-xs"><SeeIt url={s.link} /></span>}</span>
+              <span className="min-w-0 text-sm"><span className={`block ${s.look === "later" || s.look === "skip" ? "text-muted-foreground" : "font-medium"}`}>{s.name}<span className="sr-only">: {SAID[s.look]}</span></span><span className="line-clamp-3 text-xs text-muted-foreground" title={s.text}>{s.text}</span>{s.link && <span className="block text-xs"><SeeIt url={s.link} /></span>}</span>
             </li>
           ))}
         </ol>
@@ -184,10 +192,10 @@ function Chart({ i }: { i: Full }) {
   );
 }
 
-const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent is stuck", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira",
+const TITLE: Record<string, string> = { raised: "Raised in Jira", comment: "Comment", given: "Given to an agent", started: "Agent started", stuck: "Agent waits for you", finished: "Agent finished", note: "Agent wrote", you: "You wrote", reply: "Reply written", posted: "Reply posted", closed: "Closed in Jira",
   pull: "Pull request opened", merged: "Pull request merged", ready: "Pull request is ready for review", passed: "Checks passed", failed: "Checks failed", conflict: "Pull request conflicts", live: "Went live in production",
   moved: "Status changed in Jira", "auto-posted": "Bobot posted your reply by itself", news: "Bobot told the agent what changed", "sent-back": "Bobot sent it back to the agent", nudged: "Bobot reminded the agent", checked: "Bobot checked the result" };
-const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-bad-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill",
+const COLOR: Record<string, string> = { finished: "bg-good-fill", posted: "bg-good-fill", closed: "bg-good-fill", stuck: "bg-warn-fill", started: "bg-primary", given: "bg-primary", note: "bg-primary", you: "bg-primary", reply: "bg-warn-fill",
   pull: "bg-primary", ready: "bg-primary", merged: "bg-good-fill", passed: "bg-good-fill", live: "bg-good-fill", checked: "bg-good-fill", "auto-posted": "bg-good-fill", failed: "bg-bad-fill", conflict: "bg-bad-fill", "sent-back": "bg-warn-fill", nudged: "bg-warn-fill" };
 
 const To = ({ href, children }: { href: string; children: React.ReactNode }) => <a className="inline-flex max-w-full items-center gap-1 break-all text-primary-text hover:underline" href={href} target="_blank" rel="noreferrer">{children}<ExternalLink className="size-3 shrink-0" /></a>;
@@ -248,7 +256,7 @@ function HappenedList({ events, posted }: { events: Event[]; posted: string }) {
 
 function Happened({ e, last, link }: { e: Event; last: boolean; link?: string }) {
   const [all, setAll] = useState(false);
-  const title = e.kind === "comment" ? `${e.who} commented` : e.kind === "changed" ? `${e.who} changed the issue` : e.kind === "given" ? `Given to ${e.who}` : ["started", "stuck", "finished", "note"].includes(e.kind) ? `${e.who} ${{ started: "started", stuck: "is stuck", finished: "finished", note: "wrote" }[e.kind]}` : TITLE[e.kind];
+  const title = e.kind === "comment" ? `${e.who} commented` : e.kind === "changed" ? `${e.who} changed the issue` : e.kind === "given" ? `Given to ${e.who}` : ["started", "stuck", "finished", "note"].includes(e.kind) ? `${e.who} ${{ started: "started", stuck: "stopped and asks you", finished: "finished", note: "wrote" }[e.kind]}` : TITLE[e.kind];
   return (
     <li className="relative flex gap-3 pb-5 text-sm">
       {!last && <span aria-hidden className="absolute top-3 bottom-0 left-[4.5px] w-px bg-border" />}

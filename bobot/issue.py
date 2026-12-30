@@ -96,7 +96,7 @@ def one(key: str) -> dict | None:
     parts = COMMENT.split("\n" + text)
     old = [{"who": w, "at": "", "text": t.strip()} for w, t in zip(parts[1::2], parts[2::2])]  # read by an older Bobot, without dates
     return {**{k: m.get(k) for k in ("key", "status", "type", "priority", "assignee", "project", "url", "mine", "closed")}, "id": row["id"], "title": row["title"], "updated": row["mtime"], "raised": _at(m.get("created") or ""),
-            "about": parts[0].strip()[:8000], "comments": m.get("comments") or old, "agent": now and {k: now[k] for k in ("task", "session", "status", "note", "why", "there")},
+            "about": parts[0].strip()[:8000], "comments": m.get("comments") or old, "agent": now and {k: now[k] for k in ("task", "session", "status", "note", "why", "there", "ask")}, "reply": answers.reply((a or {}).get("status") or "", (a or {}).get("updated"), (a or {}).get("posted") or "", answers.own(m.get("comments"), m.get("url") or ""), m.get("waiting"), m.get("url") or ""),
             "work": [{k: w[k] for k in ("task", "session", "title", "status", "note", "given", "started", "ended")} for w in works],
             "answer": a, "events": _events(m, works, a), "connected": jira.connected(), "move_live": settings.load()["jira_move_live"], "check": _verdict(now), "read": {k: (_read.get(key) or {}).get(k) for k in ("at", "why")}}
 

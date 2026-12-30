@@ -1471,7 +1471,8 @@ def test_what_waits_for_the_person_is_one_list(desk, monkeypatch):
     st.run("INSERT INTO facts VALUES('OPS-7',?,?)", json.dumps([_branch(isDraft=False, checks="passed")]), time.time())
     answers.save("OPS-2", "fixed", "")
     got = needs.listed()
-    assert [(n["kind"], n["tone"]) for n in got] == [("blocked", "bad"), ("decide", "warn"), ("pull", "info"), ("replies", "info")]
+    assert [(n["kind"], n["tone"]) for n in got] == [("blocked", "warn"), ("decide", "warn"), ("pull", "info"), ("replies", "info")]
+    assert got[0]["title"] == "hawk waits for your answer: Jira OPS-3: map" and got[0]["text"] == "I need the test phones"
     assert got[0]["href"] == "#/agents/2" and got[1]["text"] == "Choose the wording" and got[2]["link"].endswith("/pull/5") and "ready for you" in got[2]["title"]
     health = {h["name"]: h["state"] for h in needs.health()}
     assert health == {"Autopilot": "warn", "Jira": "good", "Agents": "good", "Solving issues": "good", "Teams": "good", "Production": "off"}
@@ -1671,3 +1672,70 @@ def test_an_idea_is_talked_through_and_started_by_a_click(desk, home, monkeypatc
     monkeypatch.setattr(engine, "ask", lambda *a, **k: (_ for _ in ()).throw(engine.EngineError("no answer")))
     chat.say("OPS-7", "and then?")
     assert chat.answer() == {"answered": 1} and "could not answer" in chat.listed("OPS-7")[-1]["text"]  # said once, not tried for ever
+
+
+def test_a_waiting_agent_says_what_it_asks(desk):
+    from bobot import agents, tickets
+    assert agents.asks("Names: not fixed. The voice needs no change.\n\nWhat I need: your OK to use the recording of this one call. The training is a separate yes.\nStudy: https://x/pull/3") == "your OK to use the recording of this one call."
+    assert agents.asks('The fix is on a branch and tested. NOT LIVE YET. I need one answer from you: may it go live? Reply "yes, deploy".') == "I need one answer from you: may it go live?"
+    assert agents.asks("It loads all stops at once.\n\n- Which phones should I test on?") == "Which phones should I test on?"
+    assert agents.asks("Broke on step 3.") == "" and agents.asks(None) == "" and len(agents.asks("I need " + "x " * 400)) <= 240
+    desk.state["tasks"].append({"id": 2, "title": "Jira OPS-3: map", "note": "Half is live. I need the test phones from you.", "status": "blocked", "owner": "hawk", "by": "bobot", "created_at": "2026-12-11T10:00:00+08:00"})
+    agents.track()
+    now = tickets.progress()
+    assert now["OPS-3"]["ask"] == "I need the test phones from you." and now["OPS-7"]["ask"] == ""  # only one that waits asks
+
+
+def test_the_reply_status_says_what_is_true(home):
+    from bobot import answers, issue, settings, store
+    from bobot.ingest import jira
+    mine, url = {"at": 1000.0, "url": "https://x/browse/OPS-7?focusedCommentId=5"}, "https://x/browse/OPS-7"
+    assert answers.reply("", 0, "", None, None, url) == {"kind": "later"}  # nothing written yet: a reply is still to come
+    assert answers.reply("none", 1500, "", None, None, url) == {"kind": "none", "at": 1500}  # Bobot looked: no reply is needed
+    assert answers.reply("none", 1500, "", mine, None, url) == {"kind": "own", **mine}  # the person commented themselves
+    assert answers.reply("", 0, "", mine, None, url)["kind"] == "own"
+    assert answers.reply("none", 1500, "", mine, {"who": "Ben Tan"}, url) == {"kind": "asked", "who": "Ben Tan"}  # someone asked since: open again
+    assert answers.reply("waiting", 1500, "", mine, {"who": "Ben Tan"}, url) == {"kind": "waits", "at": 1500}  # a draft that waits comes first
+    posted = url + "?focusedCommentId=4"
+    assert answers.reply("posted", 900, posted, None, None, url) == {"kind": "posted", "at": 900, "url": posted}  # posted through Bobot: as before
+    assert answers.reply("posted", 1000, mine["url"], mine, None, url)["kind"] == "posted"  # the same comment is not counted twice
+    assert answers.reply("posted", 900, posted, mine, None, url) == {"kind": "own", **mine}  # they wrote again after it: the newest counts
+    assert answers.reply("posted", 990, posted, mine, None, url)["kind"] == "posted"  # the clocks of Jira and of this computer differ a little
+    assert answers.reply("posted", 900, "", None, None, url)["url"] == url
+    assert answers.reply("skipped", 1500, "", mine, None, url) == {"kind": "aside", "at": 1500} and answers.reply("skipped", 500, "", mine, None, url)["kind"] == "own"
+    # the issue page and the lists get the same answer
+    settings.save({"jira_from": "2026-12-01", "jira_site": "x.atlassian.net"})
+    said = [{"id": "1", "author": {"displayName": "Ben Tan", "accountId": "ben"}, "created": "2026-12-03T10:00:00.000+0800", "body": "still broken"},
+            {"id": "2", "author": {"displayName": "Me", "accountId": "me"}, "created": "2026-12-03T11:00:00.000+0800", "body": "fixed and live now"}]
+    jira.save({"key": "OPS-7", "fields": {"summary": "Login fails", "description": "It fails", "created": "2026-12-02T10:00:00.000+0800", "assignee": {"accountId": "me"}, "comment": {"comments": said}}}, "x.atlassian.net", "me")
+    at = issue._at(said[1]["created"])
+    want = {"kind": "own", "at": at, "url": "https://x.atlassian.net/browse/OPS-7?focusedCommentId=2"}
+    assert answers.own([{"me": False, "id": "1", "at": said[0]["created"]}], "u") is None
+    assert issue.one("OPS-7")["reply"] == want and answers.listed()[0]["reply"] == want and "comments" not in answers.listed()[0]
+    store.state().run("INSERT INTO answers(key,text,stands,status,comment,url,why,updated) VALUES('OPS-7','','Live','none','','','',?)", at + 500)
+    assert issue.one("OPS-7")["reply"] == want  # "no reply needed" does not hide that they commented
+
+
+def test_what_bobot_did_is_listed_in_pages(home):
+    from bobot import jobs, store
+    st, now = store.state(), time.time()
+    rows = [("poll", "done", '{"new": 0, "drafts": {"written": 0}}', 100, 0, 0.0), ("jira", "done", '{"read": {"issues": 2}}', 200, 1, 0.5), ("jira", "failed", "Jira did not answer", 300, 0, 0.0),
+            ("send 7", "done", '{"sent": 1}', 400, 0, 0.0), ("answers", "done", '{"written_now": 3}', 500, 2, 0.25), ("poll", "running", "", 600, 0, 0.0), ("poll", "done", '{"new": 0}', 700, 0, 0.0)]
+    for job, status, detail, after, calls, cost in rows:
+        st.run("INSERT INTO runs(job,status,detail,started,calls,cost) VALUES(?,?,?,?,?,?)", job, status, detail, now - 1000 + after, calls, cost)
+    every = jobs.history(size=3)
+    assert every["total"] == 7 and [r["started"] - now + 1000 for r in every["runs"]] == pytest.approx([700, 600, 500]) and every["quiet"] == 2
+    assert [r["job"] for r in jobs.history(page=3, size=3)["runs"]] == ["poll"] and jobs.history(page=9, size=3)["runs"] == []
+    busy = jobs.history(busy=True)
+    assert busy["total"] == 5 and busy["jobs"] == {"poll": 1, "jira": 2, "send": 1, "answers": 1} and busy["statuses"] == {"done": 3, "failed": 1, "running": 1}
+    assert busy["calls"] == 3 and busy["cost"] == pytest.approx(0.75)  # a failed or running one is kept: only "done and nothing" is quiet
+    picked = jobs.history(job="jira,send", status="done")
+    assert [r["job"] for r in picked["runs"]] == ["send 7", "jira"] and picked["jobs"]["poll"] == 2 and picked["statuses"] == {"done": 2, "failed": 1}  # each count says what picking it would show
+    assert [r["job"] for r in jobs.history(q="written now")["runs"]] == ["answers"] and jobs.history(q="did not ANSWER")["total"] == 1 and jobs.history(q="nothing like it")["total"] == 0
+    assert jobs.history(since=now - 1000 + 450)["total"] == 3
+    from fastapi.testclient import TestClient
+    from bobot import server, settings
+    c = TestClient(server.app, base_url="http://127.0.0.1", headers={"x-bobot": settings.key()})
+    assert len(c.get("/api/runs").json()["runs"]) == 7 and "total" not in c.get("/api/runs").json()
+    got = c.get("/api/runs?page=1&size=2&job=jira&busy=1").json()
+    assert got["total"] == 2 and len(got["runs"]) == 2 and c.get("/api/runs?page=1&size=5000").json()["total"] == 7

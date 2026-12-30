@@ -147,6 +147,21 @@ def one(task: int) -> dict | None:
     return {**work_, "asked": given.get("note") or "", "chat": given.get("chat") or "", "news": sorted(news, key=lambda n: n["ts"])}
 
 
+ASKS = re.compile(r"(?i)\bI need\b|\bneed your\b|\bfrom you\b|\byour (?:ok|okay|yes|answer|go-ahead|approval|decision)\b|\bmay (?:I|it)\b|\bshould I\b|\bdo you want\b|\?$")
+NEED = re.compile(r"(?im)^[\s>*#-]*what I need(?: from you)?\s*:\s*(\S.*)$")
+
+
+def asks(note: str | None) -> str:
+    """What an agent that waits wants from the person, in its own words: the line where it says what it needs,
+    or else its first sentence that asks. Empty when it does not say."""
+    note = note or ""
+    named = NEED.search(note)
+    parts = [s.strip() for s in re.split(r"(?<=[.?!])\s+|\n+", named.group(1) if named else note) if s.strip()]
+    found = parts[0] if named and parts else next((s for s in parts if ASKS.search(s)), "")
+    found = re.sub(r"^[\s>*#-]+", "", found)
+    return found if len(found) <= 240 else found[:237].rsplit(" ", 1)[0] + "…"
+
+
 def say(task: int, text: str, by: str = "you"):
     """What the person writes to the agent about its work, what Bobot passes on from its talk with them (`by` is "talk"),
     or Bobot by itself (`by` is "bobot"). An agent that was stuck or finished goes on with it."""

@@ -13,6 +13,38 @@ _active: dict[str, int] = {}
 _lock = threading.Lock()
 
 
+def _nothing(detail: str) -> bool:
+    """A finished run that found nothing: every number in its result is zero."""
+    def some(o) -> bool:
+        return any(some(v) if isinstance(v, dict) else bool(v) for v in o.values())
+    try:
+        d = json.loads(detail or "")
+    except ValueError:
+        return False
+    return isinstance(d, dict) and not some(d)
+
+
+def history(page: int = 1, size: int = 25, job: str = "", status: str = "", since: float = 0, q: str = "", busy: bool = False) -> dict:
+    """What Bobot has done, newest first, a page at a time. Narrowed by the kind of work, how it ended, from when, words in the result,
+    and only the runs that found something. The counts beside each kind and each status say what picking it would show."""
+    rows = store.state().all("SELECT * FROM runs WHERE started>=? ORDER BY id DESC LIMIT 20000", since)
+    words, kinds, states = q.lower().split(), {k for k in job.split(",") if k}, {s for s in status.split(",") if s}
+
+    def kind(r):
+        return r["job"].split(" ")[0]
+    quiet = [r["status"] == "done" and _nothing(r["detail"]) for r in rows]
+    base = [r for r, nothing in zip(rows, quiet) if not (busy and nothing) and all(w in f"{r['job']} {r['detail']}".lower().replace("_", " ") for w in words)]
+    jobs_of, states_of = {}, {}
+    for r in base:
+        if not states or r["status"] in states:
+            jobs_of[kind(r)] = jobs_of.get(kind(r), 0) + 1
+        if not kinds or kind(r) in kinds:
+            states_of[r["status"]] = states_of.get(r["status"], 0) + 1
+    got = [r for r in base if (not kinds or kind(r) in kinds) and (not states or r["status"] in states)]
+    return {"runs": got[(page - 1) * size:page * size], "total": len(got), "jobs": jobs_of, "statuses": states_of, "quiet": sum(quiet),
+            "calls": sum(r["calls"] or 0 for r in got), "cost": sum(r["cost"] or 0 for r in got)}
+
+
 def _local(p):
     return {"scan": local.scan(p), "learn": learn.learn_local(p)}
 

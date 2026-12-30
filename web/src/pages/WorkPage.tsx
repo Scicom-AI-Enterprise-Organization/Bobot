@@ -12,7 +12,7 @@ import { spent, worked } from "./WorkChart";
 type News = { ts: number; who: string; status: string; text: string };
 type Full = Work & { asked: string; chat: string; news: News[]; agent: Agent | null; talk: { ts: number; me: boolean; text: string }[]; commands: Offer[]; ran: Ran[]; sounds: Clip[]; issues: { key: string; title: string; url: string }[] };
 const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const DID: Record<string, string> = { doing: "started", done: "finished", blocked: "is stuck and needs you" };
+const DID: Record<string, string> = { doing: "started", done: "finished", blocked: "stopped and asks you" };
 
 /** One piece of work: how it stands, everything said about it, and a box to write to the agent. */
 export function WorkPage({ task }: { task: string }) {

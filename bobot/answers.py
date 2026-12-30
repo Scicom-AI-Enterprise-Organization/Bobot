@@ -101,6 +101,33 @@ def _proof(i: dict) -> str:
     return ("\nWhere the code is:\n" + "\n".join(out) if out else "") + ("\nThis replaces your earlier comment, which gave no proof: " + engine.data("earlier", was) if was else "")
 
 
+def own(comments: list[dict] | None, url: str) -> dict | None:
+    """The person's newest comment in Jira, whoever typed it for them: when it was written and where it is."""
+    c = next((c for c in reversed(comments or []) if c.get("me") and c.get("id") and c.get("at")), None)
+    try:
+        return c and {"at": datetime.fromisoformat(c["at"]).timestamp(), "url": f"{url}?focusedCommentId={c['id']}"}
+    except ValueError:
+        return None
+
+
+def reply(status: str, at: float, url: str, mine: dict | None, asked: dict | None, home: str) -> dict:
+    """Where the reply to an issue stands, by one rule for every page. What is still open comes first: a draft that waits, or a question
+    to the person that nobody answered. Then what is in Jira: the reply posted from Bobot, or the person's own comment when that is the newer one.
+    "none" is Bobot having looked and found nothing new to tell; "later" is nothing written yet."""
+    at = at or 0
+    if status in ("waiting", "failed", "unsure", "posting"):
+        return {"kind": "waits", "at": at}
+    if asked:
+        return {"kind": "asked", "who": asked.get("who") or ""}
+    if mine and (mine["url"] != url and mine["at"] > at + 60 if status == "posted" else status != "skipped" or mine["at"] > at):
+        return {"kind": "own", "at": mine["at"], "url": mine["url"]}
+    if status == "posted":
+        return {"kind": "posted", "at": at, "url": url or home}
+    if status == "skipped":
+        return {"kind": "aside", "at": at}
+    return {"kind": "none", "at": at} if status == "none" and at else {"kind": "later"}
+
+
 def replied():
     """The person wrote in Jira themselves after Bobot wrote a reply: theirs is the reply, and the older draft no longer waits."""
     for i in issues():
@@ -142,8 +169,8 @@ def listed() -> list[dict]:
     out = []
     for i in issues():
         a, w = i.pop("answer"), i.pop("work")
-        i.pop("comments")
-        out.append({**i, "work": w and {k: w[k] for k in ("task", "session", "status")}, "text": "", "stands": "", "status": "none", "why": "", "updated": 0, "fixes": "", "was": "", **({k: a[k] for k in ("text", "stands", "status", "why", "updated", "fixes", "was")} if a else {}), "posted": a["url"] if a else ""})
+        mine = own(i.pop("comments"), i["url"])
+        out.append({**i, "reply": reply((a or {}).get("status") or "", (a or {}).get("updated"), (a or {}).get("url") or "", mine, i["asked"], i["url"]), "work": w and {k: w[k] for k in ("task", "session", "status")}, "text": "", "stands": "", "status": "none", "why": "", "updated": 0, "fixes": "", "was": "", **({k: a[k] for k in ("text", "stands", "status", "why", "updated", "fixes", "was")} if a else {}), "posted": a["url"] if a else ""})
     return out
 
 

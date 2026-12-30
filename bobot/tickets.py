@@ -52,7 +52,7 @@ def progress() -> dict[str, dict]:
         if w:
             all_of.setdefault(key, set()).add(task)
         if w and (key not in out or w["given"] > out[key]["given"]):
-            out[key] = {"task": task, "session": w["session"], "status": w["status"], "note": w["note"], "given": w["given"], "ended": w["ended"], "why": ""}
+            out[key] = {"task": task, "session": w["session"], "status": w["status"], "note": w["note"], "given": w["given"], "ended": w["ended"], "why": "", "ask": agents.asks(w["note"]) if w["status"] == "blocked" else ""}
     for w in work.values():
         for key in _split(w["title"]):
             add(key, w["task"])
@@ -63,7 +63,7 @@ def progress() -> dict[str, dict]:
         if r["task"]:
             add(r["key"], r["task"])
         elif r["key"] not in out:
-            out[r["key"]] = {"task": None, "session": "", "status": "person", "note": "", "given": r["created"], "why": r["why"]}
+            out[r["key"]] = {"task": None, "session": "", "status": "person", "note": "", "given": r["created"], "why": r["why"], "ask": ""}
     for key, tasks in all_of.items():
         out[key]["tasks"] = sorted(tasks)
         out[key]["results"] = [work[t]["note"] for t in sorted(tasks) if work[t]["status"] == "done" and work[t]["note"]]

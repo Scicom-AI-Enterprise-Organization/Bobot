@@ -12,7 +12,7 @@ import { WorkPage } from "./WorkPage";
 
 type Agents = { up: boolean; error?: string; sessions: Agent[]; work: Work[]; runs: Run[] };
 const STATUS: Record<string, ["default" | "good" | "warn" | "bad" | "info", string]> = {
-  idle: ["good", "Free"], busy: ["info", "Working"], waiting: ["warn", "Waiting"], todo: ["default", "To do"], doing: ["info", "In progress"], blocked: ["bad", "Needs you"], done: ["good", "Work finished"], person: ["warn", "Needs you"], unknown: ["default", "Not known"],
+  idle: ["good", "Free"], busy: ["info", "Working"], waiting: ["warn", "Waiting"], todo: ["default", "To do"], doing: ["info", "In progress"], blocked: ["warn", "Waits for you"], done: ["good", "Work finished"], person: ["warn", "Needs you"], unknown: ["default", "Not known"],
 };
 export const State = ({ s }: { s: string }) => { const [v, w] = STATUS[s] ?? (["default", s] as const); return <Badge variant={v} dot>{w}</Badge>; };
 

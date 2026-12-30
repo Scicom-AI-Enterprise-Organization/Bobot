@@ -11,7 +11,7 @@ export const clock = (t: number, days = false) => new Date(t * 1000).toLocaleStr
 
 export const LOOK: Record<string, { name: string; color: ChartColor; fill: string }> = {
   wait: { name: "Waiting to start", color: "muted", fill: "bg-muted-foreground/40" }, doing: { name: "Working", color: "primary", fill: "bg-primary" },
-  done: { name: "Finished", color: "good", fill: "bg-good-fill" }, blocked: { name: "Blocked or failed", color: "bad", fill: "bg-bad-fill" },
+  done: { name: "Finished", color: "good", fill: "bg-good-fill" }, blocked: { name: "Stopped to ask, or failed", color: "bad", fill: "bg-bad-fill" },
   mark: { name: "A moment", color: "muted", fill: "bg-foreground" }, // a dot on top of a bar must not take the bar's colour
 };
 /** `dot`: a moment, not a stretch of time. */
@@ -91,7 +91,7 @@ export function WorkChart({ work, runs, part, range, setRange }: { work: Work[];
   if (part === "numbers") return (
       <StatStrip>
         <StatCell label="Working for Bobot now" value={doing.length} hint={doing.map((w) => w.session).join(", ") || "nobody"} />
-        <StatCell label="Needs you" value={work.filter((w) => w.status === "blocked").length} tone="bad" hint="an agent is stuck" />
+        <StatCell label="Needs you" value={work.filter((w) => w.status === "blocked").length} tone="warn" hint="an agent waits for your answer" />
         <StatCell label="Waiting to start" value={work.filter((w) => w.status === "todo").length} hint="given, not started" />
         <StatCell label="Finished" value={shown.filter((w) => w.status === "done").length} hint={`of ${shown.length} given`} />
         <StatCell label="Agents' time" value={total ? spent(total) : "None"} hint="start to finish, added up" />

@@ -6,7 +6,7 @@ import { RichText } from "./RichText";
 
 type Plan = { ready: boolean; title: string; brief: string; session: string; folder: string; name: string; why: string };
 type Message = { id: number; ts: number; who: "you" | "bobot"; text: string; plan: Plan | null; task: number | null; told: string };
-type Has = { task: number; session: string; status: string; there: boolean };
+type Has = { task: number; session: string; status: string; there: boolean; ask?: string };
 type Chat = { messages: Message[]; busy: boolean; agents: { name: string; status: string; folder: string }[]; free: Record<string, boolean> };
 const NEW = "a new agent", LAST = 2;
 const STARTS = ["What is still open on this issue?", "I have an idea to build. Help me shape it into work for an agent.", "Which agent should take this, or does it need a new one?"];
@@ -40,7 +40,7 @@ export function Talk({ id, changed, agent, url, other }: { id: string; changed: 
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {agent && (agent.status === "blocked" || !agent.there) && <p className="flex flex-wrap items-center gap-x-3 gap-y-2 border border-border bg-muted p-3 text-sm" role="status">
-          <span className="min-w-0 flex-1">{!agent.there ? `${who} has this issue but is not running now, so Bobot cannot pass anything on to it.` : <><span className="font-medium">{who} is stuck and waits for you.</span> Answer here and Bobot passes it on.</>}{" "}
+          <span className="min-w-0 flex-1">{!agent.there ? `${who} has this issue but is not running now, so Bobot cannot pass anything on to it.` : <><span className="font-medium">{who} waits for your answer.</span> {agent.ask && <>It asks: {agent.ask} </>}Answer here and Bobot passes it on.</>}{" "}
             <a className="text-primary-text hover:underline" href={`#/agents/${agent.task}`}>See what it wrote, card #{agent.task}</a></span>
           {!agent.there && other && <Button size="sm" variant="outline" onClick={other}>Give it to another agent</Button>}</p>}
         {all.length > 0 && <ol className="flex flex-col gap-3" aria-live="polite">

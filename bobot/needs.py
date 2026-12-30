@@ -83,7 +83,7 @@ def listed() -> list[dict]:
             add("health", "bad", h["text"], "", h.get("action", ""), h.get("href", ""))
     for w in agents.work():
         if w["status"] == "blocked":
-            add("blocked", "bad", f"{w['session']} is stuck: {w['title']}", w["note"], "Open, run or reply", f"#/agents/{w['task']}")
+            add("blocked", "warn", f"{w['session']} waits for your answer: {w['title']}", agents.asks(w["note"]) or w["note"], "Read and answer", f"#/agents/{w['task']}")
         elif w["status"] in tickets.OPEN and alive is not None and w["session"] not in alive:
             add("gone", "warn", f"{w['session']} is not running, and its work is left open: {w['title']}", "", "Give it to another agent", f"#/agents/{w['task']}")
     progress, verdicts, pulls = tickets.progress(), {r["task"]: r for r in st.all("SELECT * FROM verdicts")}, set()
@@ -130,7 +130,7 @@ def today(hours: int = 24) -> list[dict]:
             continue  # one pull request for two issues is one piece of news
         seen.add((f["kind"], f["text"], f["link"]))
         out.append({"ts": f["ts"], "kind": f["kind"], "key": f["key"], "text": f"{said[f['kind']]}: {f['text']}" if f["kind"] in said else f["text"], "link": f["link"], "task": f["task"]})
-    did = {"doing": "started", "done": "finished", "blocked": "is stuck and needs you"}
+    did = {"doing": "started", "done": "finished", "blocked": "waits for your answer"}
     for n in st.all("SELECT n.ts,n.who,n.status,n.text,w.title,w.session,w.task FROM news n JOIN work w ON w.task=n.task WHERE n.ts>? AND n.who<>'bobot' ORDER BY n.ts DESC LIMIT 80", since):
         if n["who"] == "you":
             out.append({"ts": n["ts"], "kind": "you", "key": keys.get(n["task"], ""), "text": f"You wrote to {n['session']}: {_first(n['text'])[:140]}", "link": "", "task": n["task"]})

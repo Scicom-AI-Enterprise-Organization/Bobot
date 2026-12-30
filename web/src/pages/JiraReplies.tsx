@@ -7,11 +7,19 @@ import { act, ago, api, forget, unsent, useApi, useEdit, useUnsent } from "../ap
 import type { PageProps } from "../App";
 import { State } from "./AgentsPage";
 import { plainText } from "./RichText";
+import type { ReplyNow } from "./Steps";
 
 export type Answer = { key: string; title: string; url: string; state: string; asked: { who: string; text: string } | null; work: { task: number | null; session: string; status: string } | null;
-  text: string; stands: string; status: string; why: string; updated: number; posted: string; fixes: string; was: string };
+  text: string; stands: string; status: string; why: string; updated: number; posted: string; fixes: string; was: string; reply: ReplyNow };
 type Answers = { connected: boolean; issues: Answer[] };
 export const WAITS = ["waiting", "failed", "unsure", "posting"];
+
+/** Where the reply stands, in the same words as the Reply column of the list of issues. */
+function ReplyBadge({ a }: { a: Answer }) {
+  const r = a.reply;
+  return <Badge variant={r.kind === "posted" || r.kind === "own" ? "good" : r.kind === "asked" ? "warn" : "default"} dot>
+    {r.kind === "posted" ? `Replied ${ago(r.at)}` : r.kind === "own" ? `You commented ${ago(r.at)}` : r.kind === "asked" ? `${r.who || "Someone"} asked you` : r.kind === "aside" ? "Put aside" : r.kind === "none" ? "No reply needed" : "Not written yet"}</Badge>;
+}
 const copy = async (text: string) => { await navigator.clipboard.writeText(text); };
 
 /** Every issue in the chosen dates: where it stands, and the reply that waits for the person's click. */
@@ -41,9 +49,9 @@ export function JiraReplies({ overview, refresh }: Pick<PageProps, "overview" | 
               <li key={a.key} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
                 <div className="min-w-0 flex-1"><a className="font-medium text-primary-text hover:underline" href={`#/jira/${a.key}`}>{a.title}</a>{a.stands && <p className="text-text-2">{a.stands}</p>}</div>
                 {a.work && <State s={a.work.status} />}
-                <Badge variant={a.status === "posted" ? "good" : "default"} dot>{a.status === "posted" ? `Replied ${ago(a.updated)}` : a.status === "skipped" ? "Put aside" : a.updated ? "No reply needed" : "Not written yet"}</Badge>
+                <ReplyBadge a={a} />
                 {a.status === "posted" && a.posted.includes("focusedCommentId") && <Correct id={a.key} changed={changed} />}
-                {a.status === "posted" && <a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={a.posted || a.url} target="_blank" rel="noreferrer">See it in Jira<ExternalLink className="size-3" /></a>}
+                {["posted", "own"].includes(a.reply.kind) && <a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={a.reply.url} target="_blank" rel="noreferrer">See it in Jira<ExternalLink className="size-3" /></a>}
                 <Button size="xs" variant="ghost" disabled={busy} onClick={async () => { await act(api(`/jira/answers/${a.key}/again`, "POST")); changed(); }}>Write a reply</Button>
               </li>
             ))}
