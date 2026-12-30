@@ -6,7 +6,12 @@ const PART = new RegExp([
   String.raw`(!\[[^\]\n]*\]\([^)\n]*\))`, String.raw`\[((?:\\.|[^\]\\\n])+)\]\(<?([^\s)>]+)>?[^)\n]*\)`, String.raw`(https?:\/\/[^\s<>"'${"`"}|]+[^\s<>"'${"`"}|.,;:!?)\]*])`, "`([^`\\n]+)`",
   String.raw`\*\*(?=\S)(.+?)\*\*`, String.raw`~~(?=\S)(.+?)~~`, String.raw`(?<![\w\\])_(?=\S)([^_\n]*[^\s_\\])_(?!\w)`, String.raw`(?<![\w*\\])\*(?=[^\s*])([^*\n]*[^\s*\\])\*(?![\w*])`, String.raw`\\([^\w\s])`,
 ].join("|"), "g");
-const short = (address: string) => (address.length > 70 ? `${address.slice(0, 66)}…` : address);
+/** A long address as something readable: a GitHub commit, pull request or branch by its name, anything else with its start and its end. The link itself is always whole. */
+export const short = (address: string) => {
+  const g = /^https?:\/\/github\.com\/[^/]+\/([^/]+)\/(commit|pull|tree|issues)\/([^/?#]+)\/?$/.exec(address);
+  if (g) return g[2] === "commit" ? `${g[1]} commit ${g[3].slice(0, 7)}` : g[2] === "tree" ? `${g[1]} branch ${decodeURIComponent(g[3])}` : `${g[1]} #${g[3]}`;
+  return address.length > 70 ? `${address.slice(0, 44)}…${address.slice(-22)}` : address;
+};
 
 /** One line. Built as elements, never as HTML: the text comes from agents and from Jira. Only http and https addresses become links. */
 function parts(line: string): ReactNode[] {
