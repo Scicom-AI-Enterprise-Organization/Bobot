@@ -39,6 +39,6 @@ def read(session: str, since: float, until: float | None = None, most: int = 12)
             c = said.get("content")
             text = c if isinstance(c, str) else "\n".join(b["text"] for b in c or [] if b.get("type") == "text")
             text = PASTED.sub("", text).strip()
-            if text:
+            if text and not text.startswith("[agent-agent]"):  # typed there by agent-agent to wake it
                 out.append({"ts": ts, "me": me, "text": privacy.redact(text)[:6000]})
     return out[-most:]

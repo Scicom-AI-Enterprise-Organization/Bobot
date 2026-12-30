@@ -1078,7 +1078,7 @@ def test_the_agents_own_window(home, tmp_path, monkeypatch):
     human = {"origin": {"kind": "human"}}
     (tmp_path / "p" / f"{sid}.jsonl").write_text("\n".join([
         line(1, "user", "too old", **human), line(5, "user", 'use dev <pasted_content id="1">x</pasted_content id="1">', **human), line(6, "assistant", "looking", message={"stop_reason": "tool_use"}),
-        line(7, "user", "a human notice from a hook"), line(8, "assistant", "a helper", message={"stop_reason": "end_turn"}, isSidechain=True),
+        line(7, "user", "a human notice from a hook"), line(7, "user", "[agent-agent] You have 1 new message(s).", **human), line(8, "assistant", "a helper", message={"stop_reason": "end_turn"}, isSidechain=True),
         "human end_turn, not json", line(9, "assistant", "**Done**", message={"stop_reason": "end_turn"}), line(30, "user", "something else", **human)]))
     monkeypatch.setattr(talk, "PROJECTS", tmp_path)
     at = lambda sec: 1798596000 + sec
