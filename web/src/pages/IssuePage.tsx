@@ -31,7 +31,7 @@ export function IssuePage({ id, overview, refresh }: { id: string } & PageProps)
         actions={<><Button variant="outline" asChild><a href={i.url} target="_blank" rel="noreferrer">Open in Jira<ExternalLink /></a></Button><Button variant="outline" onClick={() => setGive(true)}>Hand over</Button></>} />
       <Steps i={i} />
       {waits && <AnswerCard a={i.answer!} connected={i.connected} busy={!!overview?.active.includes("answers")} changed={changed} title="The reply that waits for you" />}
-      {waits && !i.connected && <p className="text-sm text-muted-foreground">To post from here, <a className="text-primary-text hover:underline" href="#/jira/replies">connect Jira once</a>.</p>}
+      {waits && !i.connected && <p className="text-sm text-muted-foreground">To post from here, <a className="text-primary-text hover:underline" href="#/jira/connect">connect Jira once</a>.</p>}
       <Chart i={i} />
       <div className="grid items-start gap-page-gap lg:grid-cols-2">
         <Card>

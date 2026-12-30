@@ -25,13 +25,13 @@ const tone = (s: string) => (/done|closed|resolved/i.test(s) ? "good" : /progres
 
 const MOST = 40; // one card holds about this many
 
-/** #/jira is the list, #/jira/OPS-7 is one issue. */
+/** #/jira is the list, #/jira/connect the list with the form to connect, #/jira/OPS-7 one issue. */
 export function JiraPage(p: PageProps) {
   const part = usePart();
-  return /^[A-Z][A-Z0-9_]*-\d+$/.test(part) ? <IssuePage key={part} id={part} {...p} /> : <Issues {...p} />;
+  return /^[A-Z][A-Z0-9_]*-\d+$/.test(part) ? <IssuePage key={part} id={part} {...p} /> : <Issues connecting={part === "connect"} {...p} />;
 }
 
-function Issues({ overview, refresh }: PageProps) {
+function Issues({ overview, refresh, connecting }: PageProps & { connecting: boolean }) {
   const { data } = useApi<Issue[]>("/jira", 15000);
   const [status, setStatus] = useState<string[]>([]);
   const [view, setView] = useTab(["mine", "waiting", "all", "replies"]);
@@ -42,7 +42,7 @@ function Issues({ overview, refresh }: PageProps) {
   const auto = !!overview?.settings.jira_auto, most = Number(overview?.settings.jira_auto_at_once ?? 3);
   const [asking, setAsking] = useState(false);
   const [only, setOnly] = useState<Stage | null>(null);
-  const { data: link } = useApi<{ connected: boolean }>("/jira/connected", 20000);
+  const { data: link, reload: again } = useApi<{ connected: boolean }>("/jira/connected", 20000);
   const turn = async (on: boolean) => {
     setTurning(true);
     if (await act(api("/settings", "PUT", { jira_auto: on })) && on && overview?.settings.autopilot) void act(api("/run/tickets", "POST"));
@@ -54,7 +54,7 @@ function Issues({ overview, refresh }: PageProps) {
   const state = !from ? "Choose a from date first." : auto && !overview?.settings.autopilot ? "Autopilot is off, so nothing starts. Turn it on in Settings."
     : !left ? "Every issue in these dates has been given to an agent. New ones are picked up as they come in."
     : `${left} ${left === 1 ? "issue" : "issues"} in these dates ${left === 1 ? "has" : "have"} no agent yet. ${auto ? "They start when an agent that fits is free" : "Press Start and they go to free agents that fit"}, at most ${most} at a time.`;
-  const read = <Button size="sm" variant={data?.length ? "outline" : undefined} disabled={overview?.active.includes("jira")} onClick={() => act(api("/run/jira", "POST"))}>Read Jira</Button>;
+  const read = <Button size="sm" variant={data?.length ? "outline" : undefined} disabled={overview?.active.includes("jira")} onClick={() => { if (link && !link.connected) location.hash = "#/jira/connect"; else void act(api("/run/jira", "POST")); }}>Read Jira</Button>;
   const views: Record<string, Issue[]> = {
     mine: ranged.filter((i) => i.mine && !i.closed), waiting: ranged.filter((i) => i.waiting), all: ranged,
   };
@@ -64,7 +64,7 @@ function Issues({ overview, refresh }: PageProps) {
   return (
     <>
       <PageHeader title="Jira" description="Issues you have, raised or watch. Bobot posts a reply there only when you press Post." actions={data?.length ? read : undefined} />
-      {data?.length === 0 && <JiraConnect overview={overview} done={refresh} />}
+      {(data?.length === 0 || (connecting && !link?.connected)) && <JiraConnect focus={connecting} overview={overview} done={() => { void again(); void refresh(); if (connecting) location.hash = "#/jira"; }} />}
       {data?.length === 0 ? (
         <EmptyState icon={<SquareKanban />} title="No issues yet" action={read}>Connect Jira once, then read your issues.</EmptyState>
       ) : (
@@ -75,7 +75,7 @@ function Issues({ overview, refresh }: PageProps) {
             {(from || until) && <Button variant="ghost" onClick={() => range({ jira_from: "", jira_until: "" })}>Any date</Button>}
             {work.length > 1 && <Button className="ml-auto" onClick={() => setGive(work)}>{work.length === MOST ? `Hand over the newest ${MOST}` : `Hand over these ${work.length}`}</Button>}
           </div>
-          <section aria-label="Automatic" className="flex flex-col gap-3 border border-border bg-card p-5">
+          {view !== "replies" && <><section aria-label="Automatic" className="flex flex-col gap-3 border border-border bg-card p-5">
             <div className="flex flex-wrap items-start gap-3">
               <div className="min-w-0 flex-1">
                 <h2 className="flex items-center gap-2 font-semibold">Solve my issues by itself <Badge variant={auto ? "good" : "default"} dot>{auto ? "On" : "Off"}</Badge></h2>
@@ -88,10 +88,10 @@ function Issues({ overview, refresh }: PageProps) {
             <ol className="flex list-decimal flex-col gap-x-8 gap-y-1 pl-5 text-sm text-muted-foreground lg:flex-row lg:flex-wrap">
               <li>Bobot reads your new issues</li><li>An agent fixes each one on its own branch and tests it</li><li>What needs a decision comes to you</li><li>Bobot writes the Jira reply, and you press Post</li>
             </ol>
-            {link && !link.connected && <p className="text-sm"><Badge variant="warn" dot>New issues do not come in</Badge> <a className="text-primary-text hover:underline" href="#/jira/replies">Connect Jira with your token</a> so Bobot can read them.</p>}
+            {link && !link.connected && <p className="text-sm"><Badge variant="warn" dot>New issues do not come in</Badge> <a className="text-primary-text hover:underline" href="#/jira/connect">Connect Jira with your token</a> so Bobot can read them.</p>}
           </section>
           <StatStrip>{STAGES.map(([s, label, color, hint]) => <StatCell key={s} label={label} value={s === "reply" ? overview?.answers ?? 0 : views.mine.filter((i) => stage(i) === s).length} tone={color} hint={hint} pressed={only === s}
-            onClick={() => { if (s === "reply") { setOnly(null); setView("replies"); } else { setView("mine"); setStatus([]); setOnly(only === s ? null : s); } }} />)}</StatStrip>
+            onClick={() => { if (s === "reply") { setOnly(null); setView("replies"); } else { setView("mine"); setStatus([]); setOnly(only === s ? null : s); } }} />)}</StatStrip></>}
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl aria-label="Which issues" value={view} onValueChange={(v) => { setView(v); setStatus([]); setOnly(null); }} options={[
               { value: "mine", label: `Assigned to you (${views.mine.length})` }, { value: "waiting", label: `Mentions you (${views.waiting.length})` }, { value: "all", label: `All (${views.all.length})` }, { value: "replies", label: `Replies to post (${overview?.answers ?? 0})` }]} />

@@ -92,7 +92,7 @@ export function AnswerCard({ a, connected, busy, changed, title }: { a: Answer; 
 }
 
 /** The person's own token, typed by them. It goes straight to the Keychain. */
-export function JiraConnect({ overview, done }: { overview: PageProps["overview"]; done: () => void }) {
+export function JiraConnect({ overview, done, focus }: { overview: PageProps["overview"]; done: () => void; focus?: boolean }) {
   const [site, setSite] = useUnsent("jira-site");
   const [email, setEmail] = useState<string | null>(null);
   const [token, setToken] = useState("");
@@ -100,8 +100,8 @@ export function JiraConnect({ overview, done }: { overview: PageProps["overview"
   const s = site || String(overview?.settings.jira_site ?? ""), e = email ?? String(overview?.settings.jira_email ?? "");
   return (
     <Card>
-      <CardHeader><CardTitle>Connect Jira to post from here</CardTitle>
-        <CardDescription>Needed once. New tickets are read with it too. The token is kept in your Keychain, not in Bobot.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Connect Jira</CardTitle>
+        <CardDescription>Needed once, to read new issues and to post your replies. Create a token at Atlassian, then paste it here. It is kept in your Keychain, not in Bobot.</CardDescription></CardHeader>
       <form onSubmit={async (ev) => {
         ev.preventDefault(); setBusy(true);
         const out = await act(api<{ name: string }>("/jira/connect", "POST", { site: s, email: e, token }));
@@ -111,7 +111,7 @@ export function JiraConnect({ overview, done }: { overview: PageProps["overview"
         <CardContent className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1.5"><Label htmlFor="jira-site">Site</Label><Input id="jira-site" className="w-64" value={s} placeholder="company.atlassian.net" onChange={(ev) => setSite(ev.target.value)} /></div>
           <div className="flex flex-col gap-1.5"><Label htmlFor="jira-email">Your Atlassian email</Label><Input id="jira-email" type="email" className="w-72" value={e} onChange={(ev) => setEmail(ev.target.value)} /></div>
-          <div className="flex flex-col gap-1.5"><Label htmlFor="jira-token">API token</Label><Input id="jira-token" type="password" autoComplete="off" className="w-72" value={token} onChange={(ev) => setToken(ev.target.value)} /></div>
+          <div className="flex flex-col gap-1.5"><Label htmlFor="jira-token">API token</Label><Input id="jira-token" type="password" autoFocus={focus} autoComplete="off" className="w-72" value={token} onChange={(ev) => setToken(ev.target.value)} /></div>
           <Button type="submit" disabled={busy || !s || !e || !token}>{busy ? "Connecting…" : "Connect"}</Button>
           <a className="inline-flex items-center gap-1 py-2 text-sm text-primary-text hover:underline" href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noreferrer">Create a token<ExternalLink className="size-3.5" /></a>
         </CardContent>
