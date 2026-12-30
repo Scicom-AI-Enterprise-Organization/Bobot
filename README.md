@@ -51,7 +51,7 @@ flowchart LR
 |---|---|---|
 | This computer | Maps every folder and reads documents, code and samples of data | Only files that are new or changed; forgets files that are gone |
 | Teams | The newest messages of each chat in your sidebar that is not ignored | Only messages newer than the last one read |
-| Jira | Issues you have, raised or watch, from the last 180 days | Only issues that changed |
+| Jira | Every open issue assigned to you, and what you have, raised or watch from the last 180 days | Only issues that changed |
 | Knowledge graph, people and style | Everything | Projects with changed documents (at most once a day), chats with 15 or more new messages |
 
 ## What keeps it safe
@@ -68,6 +68,7 @@ flowchart LR
 ## Good to know
 
 - Opening a chat in Teams marks it as read. The daily read leaves unread chats alone. The check for new messages opens unread chats only if you answer them.
+- **Jira** lists comments that mention you and that you have not answered. Bobot does not write in Jira.
 - Bobot sees the chats Teams shows in the sidebar, and not channels.
 - Claude in Chrome hides text that looks like a cookie or a query string. It shows as `[hidden by the browser]`.
 - Reading and sending depend on how the Teams page is built. If Microsoft changes it, `bobot/browser/teams.js` is the file to fix. Until then Bobot stops with an error instead of guessing.

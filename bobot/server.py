@@ -130,7 +130,7 @@ def folders(parent: str = ""):
 @app.get("/api/jira")
 def issues():
     return [{**json.loads(r["meta"]), "id": r["id"], "title": r["title"], "updated": r["mtime"]}
-            for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC LIMIT 200")]
+            for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items ORDER BY mtime DESC LIMIT 1000")]
 
 
 # People --------------------------------------------------------------------

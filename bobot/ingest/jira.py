@@ -84,7 +84,25 @@ def plain(node) -> str:
     return inner + ("\n" if kind in ("paragraph", "heading", "codeBlock", "tableRow", "blockquote") else " " if kind in ("tableCell", "tableHeader") else "")
 
 
-def save(issue: dict, site: str):
+def _mentions(node, me: str) -> bool:
+    if isinstance(node, list):
+        return any(_mentions(n, me) for n in node)
+    if not isinstance(node, dict):
+        return False
+    return (node.get("type") == "mention" and (node.get("attrs") or {}).get("id") == me) or _mentions(node.get("content") or [], me)
+
+
+def waiting_for(comments: list[dict], me: str) -> dict | None:
+    """The newest comment that mentions the person and that they have not answered with a later comment."""
+    for c in sorted(comments, key=lambda c: c.get("created") or "", reverse=True):
+        if (c.get("author") or {}).get("accountId") == me:
+            return None
+        if _mentions(c.get("body"), me):
+            return {"who": (c.get("author") or {}).get("displayName", ""), "text": privacy.redact(plain(c.get("body")).strip())[:300], "id": str(c.get("id", ""))}
+    return None
+
+
+def save(issue: dict, site: str, me: str = ""):
     f = issue["fields"]
 
     def name(field, key="name"):
@@ -101,22 +119,32 @@ def save(issue: dict, site: str):
     except ValueError:
         when = time.time()
     meta = {"key": issue["key"], "status": name("status"), "type": name("issuetype"), "priority": name("priority"),
-            "assignee": name("assignee", "displayName"), "project": name("project"), "url": f"https://{site}/browse/{issue['key']}"}
+            "assignee": name("assignee", "displayName"), "project": name("project"), "url": f"https://{site}/browse/{issue['key']}",
+            "mine": bool(me) and name("assignee", "accountId") == me, "closed": ((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done",
+            "waiting": waiting_for(comments, me) if me else None}
     store.kb("jira").put(f"jira:{issue['key']}", "issue", privacy.redact(f"{issue['key']} {f.get('summary', '')}"), privacy.redact(body),
                          name("project", "key") or issue["key"].split("-")[0], when, len(body), updated, meta)
 
 
 def sync(progress=lambda text: None) -> dict:
-    """Issues the person has, raised or watches: half a year the first time, what changed after that."""
+    """Issues the person has, raised or watches. The first time: half a year, and every open issue assigned to them however old. After that: what changed."""
     cfg, st, n, page = settings.load(), store.state(), 0, None
     started, last = time.time(), st.note("jira_read")
     # Minutes back from now, so the time zone of the Jira profile does not matter
     window = f"-{int((started - last) / 60) + 10}m" if last else "-180d"
-    jql = f"(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= {window} ORDER BY updated DESC"
+    jql = f"(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= {window}"
+    if not last:
+        jql = f"({jql}) OR (assignee = currentUser() AND statusCategory != Done)"
+    jql += " ORDER BY updated DESC"
+    me = _get("/rest/api/3/myself").get("accountId", "")
     while True:
         out = _get("/rest/api/3/search/jql", jql=jql, fields=FIELDS, maxResults=100, **({"nextPageToken": page} if page else {}))
         for issue in out.get("issues", []):
-            save(issue, cfg["jira_site"])
+            comment = issue["fields"].get("comment") or {}
+            if comment.get("total", 0) > len(comment.get("comments") or []):  # a search gives only some of them
+                newest = _get(f"/rest/api/3/issue/{issue['key']}/comment", orderBy="-created", maxResults=100).get("comments") or []
+                comment["comments"] = newest[::-1]
+            save(issue, cfg["jira_site"], me)
             n += 1
         progress(f"{n} issues")
         before, page = page, out.get("nextPageToken")

@@ -91,11 +91,13 @@ def connect_jira():
     from . import settings
     from .ingest import jira
     print("Make an API token at https://id.atlassian.com/manage-profile/security/api-tokens")
-    site = input("Jira site (company.atlassian.net): ").strip().removeprefix("https://").rstrip("/")
-    email = input("Your Atlassian email: ").strip()
+    cfg = settings.load()
+    ask = lambda label, old: input(f"{label}{f' [{old}]' if old else ''}: ").strip() or old  # Enter keeps what is there
+    site = ask("Jira site, such as company.atlassian.net", cfg["jira_site"]).removeprefix("https://").split("/")[0]
+    email = ask("Your Atlassian email", cfg["jira_email"])
     settings.save({"jira_site": site, "jira_email": email, "jira_enabled": True})
     jira.save_token(email, getpass.getpass("API token (not shown): ").strip())
-    print(f"Connected to Jira as {jira.whoami()}")
+    print(f"Connected to Jira as {jira.whoami()}. Read your issues now with: bobot run jira")
 
 
 def doctor():

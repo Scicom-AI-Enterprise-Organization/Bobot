@@ -562,14 +562,25 @@ def test_jira_pages_and_text(home, monkeypatch):
     asked = []
 
     def get(path, **q):
+        if path.endswith("/myself"):
+            return {"accountId": "me"}
         asked.append(q)
         return {"issues": [issue(2)], "isLast": True} if q.get("nextPageToken") else {"issues": [issue(1)], "nextPageToken": "p2"}
     monkeypatch.setattr(jira, "_get", get)
-    assert jira.sync() == {"issues": 2} and "-180d" in asked[0]["jql"]
+    assert jira.sync() == {"issues": 2} and "-180d" in asked[0]["jql"] and "statusCategory != Done" in asked[0]["jql"]
     kb = store.kb("jira")
     assert "Fix the @Ben" in kb.text(kb.search("OPS-1")[0]["id"])
     jira.sync()
     assert "-180d" not in asked[-1]["jql"] and kb.stats()["items"] == 2
+
+
+def test_jira_shows_mentions_you_have_not_answered():
+    from bobot.ingest import jira
+    said = lambda who, at, mention=None: {"id": at, "created": at, "author": {"accountId": who, "displayName": who}, "body": {"type": "doc", "content": [
+        {"type": "paragraph", "content": [*([{"type": "mention", "attrs": {"id": mention, "text": "@" + mention}}] if mention else []), {"type": "text", "text": " updated"}]}]}}
+    assert jira.waiting_for([said("ben", "1", "me"), said("ben", "2")], "me") == {"who": "ben", "text": "@me updated", "id": "1"}
+    assert jira.waiting_for([said("ben", "1", "me"), said("me", "2")], "me") is None
+    assert jira.waiting_for([said("ben", "1", "wei")], "me") is None
 
 
 def test_hand_over_and_its_result(home, monkeypatch):
