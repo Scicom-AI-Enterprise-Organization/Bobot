@@ -136,6 +136,7 @@ flowchart LR
 - **A new agent starts only from your click,** with the brief you read. Whether it may run commands without asking each time is a box you tick there.
 - **Only real sound files are played:** ones the agent itself named, inside your home folder, not in a hidden or private folder, and checked by their first bytes.
 - **Bobot itself never merges, deploys or posts in Jira.** Agents do what your rules allow them, and a Jira reply goes out only when you press Post. An issue's status changes only when you press Move, or by itself after you turned that on in Settings: then each issue is moved once, so when someone moves it back, that stands.
+- **Another Jira site starts empty.** A key such as OPS-1 names another issue there. So when you connect Jira to another site, Bobot forgets the issues, replies and history of the one before, and no old draft can be posted to the wrong issue.
 - The dashboard listens on this computer only, needs a key that `bobot open` gives your browser, and refuses requests from other websites. Everything is stored in `~/.bobot`, which only you can open. What the agents read is sent to Claude, or to Codex if you choose it, under your account.
 
 ## Good to know

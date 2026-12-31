@@ -20,6 +20,7 @@ MOST = 12
 
 def issues() -> list[dict]:
     """The person's open issues in the chosen dates, with what an agent did and the reply so far."""
+    jira.settle()
     cfg, work = settings.load(), tickets.progress()
     if not cfg["jira_from"]:
         return []

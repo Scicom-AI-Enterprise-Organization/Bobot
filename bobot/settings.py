@@ -86,6 +86,11 @@ def key() -> str:
     raise RuntimeError(f"Could not make {path}")
 
 
+def rekey():
+    """The key got out: it is worth nothing after this. Every browser gets the new one with `bobot open`."""
+    (home() / "key").unlink(missing_ok=True)
+
+
 def proof(nonce: str) -> str:
     """Shows that a server on the port is this Bobot, without giving the key away."""
     return hmac.new(key().encode(), nonce.encode(), "sha256").hexdigest()

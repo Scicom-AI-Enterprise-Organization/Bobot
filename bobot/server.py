@@ -19,6 +19,7 @@ from .ingest import jira, teams
 
 WEB = Path(__file__).parent.parent / "web" / "dist"
 HOSTS = {"127.0.0.1", "localhost"}
+OLD = "bobot"  # the cookie of the first Bobot
 
 
 @asynccontextmanager
@@ -38,6 +39,17 @@ async def only_the_dashboard(request: Request, call_next):
     """Other websites open in the same browser must not reach this: it can send messages as the person."""
     if (request.url.hostname or "") not in HOSTS:
         return JSONResponse({"detail": "This address is not allowed"}, 403)
+    answer = await _asked(request, call_next)
+    if OLD in request.cookies:
+        answer.delete_cookie(OLD)
+    return answer
+
+
+async def _asked(request: Request, call_next):
+    # The first Bobot kept the key in a cookie for a year, and a browser sends that to every server on this computer.
+    # A key that travelled that way is replaced, and the cookie goes
+    if (sent := request.cookies.get(OLD)) and hmac.compare_digest(sent.encode(), settings.key().encode()):
+        settings.rekey()
     if request.url.path.startswith("/api/") and request.url.path != "/api/hello":  # the page itself holds nothing private
         if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
             return JSONResponse({"detail": "Only the dashboard may do this"}, 403)

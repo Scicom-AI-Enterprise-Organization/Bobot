@@ -1,5 +1,5 @@
 (() => {
-  const V = 5, S = ms => new Promise(r => setTimeout(r, ms));
+  const V = 6, S = ms => new Promise(r => setTimeout(r, ms));
   const Q = (s, r = document) => [...r.querySelectorAll(s)];
   const txt = e => (e?.innerText || '').replace(/\u200b/g, '').trim();
   const KIND = { OneOnOneChat: 'dm', GroupChat: 'group', MeetingChat: 'meeting', BotChat: 'bot', SelfChat: 'self', Channel: 'channel' };
@@ -55,7 +55,9 @@
     Q('img[alt]', copy).forEach(i => i.replaceWith(i.alt)); Q('br', copy).forEach(b => b.replaceWith('\n')); Q('p,li,div', copy).forEach(b => b.append('\n'));
     const body = copy.textContent.replace(/\u200b|\u00a0/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
     // Flat, and in short pieces: the browser tool cuts deep objects and strings over 1,000 characters
-    into.set(ts, { ts, who, t0: body.slice(0, 900), t1: body.slice(900, 1800), t2: body.slice(1800, 2700), re: quoted ? txt(quoted).slice(0, 200) : '' });
+    // Whose it is, as the page shows it and not by the name: someone else can carry the same name. -1: this Teams does not show it
+    const mine = c.closest('.fui-ChatMyMessage') ? 1 : c.closest('.fui-ChatMessage') ? 0 : -1;
+    into.set(ts, { ts, who, mine, t0: body.slice(0, 900), t1: body.slice(900, 1800), t2: body.slice(1800, 2700), re: quoted ? txt(quoted).slice(0, 200) : '' });
   });
   const read = async (id, limit, since) => {
     const meta = await open(id), got = new Map();
@@ -127,7 +129,7 @@
     window.__bobotSent = true;
     const old = new Set(seen().map(m => m.ts));
     button.click();
-    const sent = await waitFor(() => seen().find(m => !old.has(m.ts) && m.who === me && norm(m.t0 + m.t1 + m.t2) === norm(text).slice(0, 2700)), 10000);
+    const sent = await waitFor(() => seen().find(m => !old.has(m.ts) && m.who === me && m.mine !== 0 && norm(m.t0 + m.t1 + m.t2) === norm(text).slice(0, 2700)), 10000);
     return sent ? { ok: true, ts: sent.ts } : { ok: false, error: 'sent but not seen: check the chat', unsure: true };
   };
   window.__bobot = { v: V, list, start, next, send, header, me: async () => (await list(400)).find(c => c.kind === 'self')?.title.replace(/ \(You\)$/, '') };

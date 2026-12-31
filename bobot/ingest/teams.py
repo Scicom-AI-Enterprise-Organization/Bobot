@@ -107,7 +107,7 @@ def _chats_read(results) -> list[dict]:
             text = "".join(str(row.get(k) or "") for k in ("t0", "t1", "t2"))
             if CUT.search(text):
                 raise TeamsError("The browser cut the messages short, so nothing was saved")
-            chat["messages"].append({"ts": row["ts"], "who": row.get("who"), "text": HIDDEN.sub("[hidden by the browser]", text), "re": row.get("re")})
+            chat["messages"].append({"ts": row["ts"], "who": row.get("who"), "mine": row.get("mine"), "text": HIDDEN.sub("[hidden by the browser]", text), "re": row.get("re")})
     for chat in chats.values():  # a part that got lost on the way must not count as read
         if not chat.get("error") and chat["read"] != len(chat["messages"]):
             chat["error"] = f"{len(chat['messages'])} of {chat['read']} messages arrived"
@@ -134,6 +134,12 @@ def save_chats(chats: list[dict]):
             st.set_note("me", re.sub(r" \(You\)$", "", c["title"]))
 
 
+def _mine(m: dict, me: str) -> int:
+    """Whether the person wrote it. Teams shows that on the page, and that counts: by the name alone, someone
+    who carries the same name in a group could answer for the person. The name decides only where the page did not say."""
+    return int(m["mine"] == 1) if m.get("mine") in (0, 1) else int(m["who"] == me)
+
+
 def save_messages(chunk: dict, read: bool = True, known: bool = False) -> int:
     """Store the messages of one chat, and index each day of it as one searchable item. `read` is false for a reply
     Bobot sent itself: moving the reading mark would hide messages that came in meanwhile. `known`: Teams showed the chat
@@ -146,7 +152,7 @@ def save_messages(chunk: dict, read: bool = True, known: bool = False) -> int:
             continue
         with kb.lock:
             new += kb.con.execute("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?)",
-                                  (chunk["id"], m["ts"], m["who"], int(m["who"] == me), text, privacy.redact(m.get("re") or ""))).rowcount
+                                  (chunk["id"], m["ts"], m["who"], _mine(m, me), text, privacy.redact(m.get("re") or ""))).rowcount
         days.add(time.strftime("%Y-%m-%d", time.localtime(m["ts"] / 1000)))
     for day in days:
         start = int(time.mktime(time.strptime(day, "%Y-%m-%d")) * 1000)

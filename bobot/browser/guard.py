@@ -12,17 +12,37 @@ import sys
 PREFIX = "mcp__claude-in-chrome__"
 FREE = {"tabs_context_mcp", "tabs_create_mcp"}
 # Tabs this run may touch: the one it created, and the empty one Chrome opens with a new group
-CREATED = re.compile(r'\W*(?:\w+\W+){0,4}?Created new tab\. Tab ID: (\d+)')
-EMPTY = re.compile(r'tabId[\\": ]+(\d+)[^{}•]{0,60}?chrome://newtab')
+CREATED = re.compile(r"Created new tab\. Tab ID: (\d+)\b")
+
+
+def _texts(said):
+    """The pieces of text of a tool's answer, in their order."""
+    if isinstance(said, str):
+        yield said
+    elif isinstance(said, list):
+        for part in said:
+            yield from _texts(part)
+    elif isinstance(said, dict):
+        yield from _texts(said["text"] if isinstance(said.get("text"), str) else said.get("content"))
+
+
+def _empty(text: str) -> list[str]:
+    """Tabs whose address is the empty page. Read as the list the tool gives, field by field:
+    the title of a tab is words of other people, and may say anything."""
+    try:
+        tabs = json.JSONDecoder().raw_decode(text.lstrip())[0]["availableTabs"]
+        return [str(t["tabId"]) for t in tabs if type(t["tabId"]) is int and str(t.get("url")).startswith("chrome://newtab")]
+    except (ValueError, KeyError, TypeError):
+        return []
 
 
 def note_tabs(call: dict, plan: dict) -> None:
     """After a tab was created: remember which tabs are this run's own."""
-    said, tool = json.dumps(call.get("tool_response"), ensure_ascii=False), call.get("tool_name", "").removeprefix(PREFIX)
-    if tool == "tabs_create_mcp":
-        found = [m.group(1)] if (m := CREATED.match(said)) else []
-    elif tool == "tabs_context_mcp" and not os.path.exists(plan["tabs"]):  # only the first look, before any page has a say
-        found = EMPTY.findall(said)
+    said, tool = list(_texts(call.get("tool_response"))), call.get("tool_name", "").removeprefix(PREFIX)
+    if tool == "tabs_create_mcp":  # the tool's own words come first
+        found = [m.group(1)] if said and (m := CREATED.match(said[0])) else []
+    elif tool == "tabs_context_mcp" and not os.path.exists(plan["tabs"]):  # only the first look
+        found = [t for text in said[:1] for t in _empty(text)]
     else:
         return
     with open(plan["tabs"], "a") as f:

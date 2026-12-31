@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from . import agents, engine, rules, settings, store
+from .ingest import jira
 from .learn import TEXT, WORDS, obj
 
 KEYS = re.compile(r"\b([A-Z][A-Z0-9]+)-(\d+(?:/\d+)*)\b")  # also "OPS-7/8/12"
@@ -43,7 +44,8 @@ def _mark(key: str, task: int | None, why: str):
 def progress() -> dict[str, dict]:
     """For each issue: who works on it and how it stands, or why it needs the person."""
     st = store.state()
-    work = {w["task"]: w for w in agents.work()}
+    since = st.note("jira_since", 0)  # Jira was another site before: its keys were other issues
+    work = {w["task"]: w for w in agents.work() if w["given"] >= since}
     out: dict[str, dict] = {}
     all_of: dict[str, set] = {}
 
@@ -56,7 +58,7 @@ def progress() -> dict[str, dict]:
     for w in work.values():
         for key in _split(w["title"]):
             add(key, w["task"])
-    for h in st.all("SELECT task,note FROM handovers WHERE origin<>'jira'"):
+    for h in st.all("SELECT task,note FROM handovers WHERE origin<>'jira' AND created>=?", since):
         for key in NOTED.findall(h["note"] or ""):
             add(key, h["task"])
     for r in st.all("SELECT * FROM tickets"):
@@ -76,10 +78,11 @@ def candidates() -> list[dict]:
     cfg = settings.load()
     if not cfg["jira_auto"] or not cfg["jira_from"]:
         return []
+    jira.settle()
     st = store.state()
     marked = {r["key"]: r for r in st.all("SELECT * FROM tickets")}
     taken = {k for k, p in progress().items() if p["status"] != "person"} | {k for k, r in marked.items() if r["task"] or r["why"] == GIVING}
-    for h in st.all("SELECT title,note FROM handovers WHERE origin<>'jira'"):
+    for h in st.all("SELECT title,note FROM handovers WHERE origin<>'jira' AND created>=?", st.note("jira_since", 0)):
         taken |= _split(h["title"]) | set(NOTED.findall(h["note"] or ""))
     out = []
     for r in store.kb("jira").all("SELECT id,title,mtime,meta FROM items"):

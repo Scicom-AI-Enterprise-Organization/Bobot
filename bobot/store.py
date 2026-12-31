@@ -136,15 +136,21 @@ class Busy(ValueError):
 
 
 @contextlib.contextmanager
-def lock(name: str, wait: bool = False):
-    """One holder at a time over every Bobot process, so `bobot run` and the dashboard do not collide."""
+def lock(name: str, wait: bool | float = False):
+    """One holder at a time over every Bobot process, so `bobot run` and the dashboard do not collide.
+    `wait` is True to wait as long as it takes, or the seconds to wait before giving up."""
     folder = settings.home() / "locks"
     folder.mkdir(exist_ok=True)
     with open(folder / name, "w") as f:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
-        except BlockingIOError:
-            raise Busy(f"Bobot is already working on this ({name})") from None
+        until = time.time() + (0 if isinstance(wait, bool) else wait)
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | (0 if wait is True else fcntl.LOCK_NB))
+                break
+            except BlockingIOError:
+                if time.time() >= until:
+                    raise Busy(f"Bobot is already working on this ({name})") from None
+                time.sleep(0.5)
         yield
 
 

@@ -50,12 +50,41 @@ def token_for(email: str) -> str:
     return path.read_text().strip() if path.exists() else ""
 
 
+KEYED = ("answers", "tickets", "facts", "notices", "feed", "talks")  # what Bobot keeps under the key of an issue
+
+
+def settle() -> str:
+    """The site, once what Bobot keeps belongs to it. A key such as OPS-1 names another issue on another site, so after a
+    change of site everything kept under a key is forgotten before anything is read, given to an agent or posted."""
+    site, st, kb = settings.load()["jira_site"], store.state(), store.kb("jira")
+    noted = was = st.note("jira_site")
+    if noted is None:  # from before Bobot noted it: the site of what was read
+        was = next((urllib.parse.urlsplit(json.loads(r["meta"]).get("url") or "").hostname or "" for r in kb.all("SELECT meta FROM items LIMIT 1")), "")
+    if not site:
+        return site
+    if was and site != was:
+        with st.batch():
+            for table in KEYED:
+                st.run(f"DELETE FROM {table}")
+            st.run("DELETE FROM notes WHERE key LIKE 'jira_read%'")  # read everything of the new site
+        with kb.batch():
+            for r in kb.all("SELECT id FROM items"):
+                kb.drop(r["id"])
+            kb.forget_groups()
+        st.set_note("jira_since", time.time())  # work agents got before this was for the other site's issues
+    if noted != site:
+        st.set_note("jira_site", site)
+    return site
+
+
 def connected() -> bool:
+    settle()
     cfg = settings.load()
     return bool(cfg["jira_site"] and cfg["jira_email"] and token_for(cfg["jira_email"]))
 
 
 def _get(path: str, _body: dict | None = None, _method: str | None = None, **query) -> dict:
+    settle()
     cfg = settings.load()
     token = token_for(cfg["jira_email"]) if cfg["jira_site"] and cfg["jira_email"] else ""
     if not token:

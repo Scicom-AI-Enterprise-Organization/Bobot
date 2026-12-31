@@ -108,6 +108,7 @@ def _style(p):
 
 JOBS = {"first": _first, "local": _local, "teams": _teams, "jira": _jira, "poll": _poll, "style": _style, "tickets": tickets.give, "answers": lambda p: answers.write(p, every=True), "check": pilot.check, "chat": chat.answer}
 TEAMS_JOBS = {"first", "teams", "poll"}
+WAIT = 90.0  # seconds a run waits for something another run is reading
 NEEDS = {"first": ("jira", "local", "teams"), "local": ("local",), "teams": ("teams",), "jira": ("jira",), "poll": ("teams",), "style": ("style",), "tickets": ("tickets",), "answers": ("answers",), "check": ("check",)}
 
 
@@ -127,8 +128,8 @@ def _work(job, run, work):
     engine.attribute(run)
     try:
         with contextlib.ExitStack() as held:
-            for name in NEEDS.get(job, ()):
-                held.enter_context(store.lock(name))
+            for name in NEEDS.get(job, ()):  # a short look beside it, such as the one for news from Jira, is soon over
+                held.enter_context(store.lock(name, wait=WAIT))
             out = work(lambda text: st.run("UPDATE runs SET detail=? WHERE id=?", str(text)[:300], run))
         st.run("UPDATE runs SET status='done', detail=?, ended=? WHERE id=?", json.dumps(out, ensure_ascii=False, default=str)[:2000], time.time(), run)
     except Exception as e:
